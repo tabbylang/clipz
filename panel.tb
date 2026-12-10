@@ -1,40 +1,470 @@
 // panel.tb — GUI 面板构建与交互回调
 // 见 docs/设计文档.md §7
 //
-// M0：仅弹出空面板，验证脚手架跑通。
-// M4 会补齐：搜索框、范围单选、listbox、删除/清空按钮、状态条。
+// M4：搜索框 + 范围单选（内容/窗口/全部）+ listbox + 删除/清空 + 状态条 + 退出。
+//     · 搜索防抖 ~150ms（§7.2）：change 时重置定时器，到期执行一次查询。
+//     · 「隐藏面板」采用 §7.2 推荐做法：gui.destroy 窗口 + 下次热键命中时重建，
+//       无残留状态；面板构建封装为 build()/build_and_show()。
+//     · 单击/回车「回填剪贴板」（F9）属于 M5：on_select / on_item_click 目前为占位，
+//       M5 会接入 watcher.mark_self_write + winclip.clip_write + hide_panel。
+//
+// 事件处理函数名一律用 `panel.xxx` 限定形式：panel 非入口模块，gui 经 invoke() 派发
+// 处理函数时按注册名解析，非入口模块的函数名带模块前缀（functions.md）。
 
 use gui
+use config
+use store
 
-var int win = 0
-var int msg = 0
+// ---------------------------------------------------------------------------
+// 模块级状态
+// ---------------------------------------------------------------------------
 
-// 构建（若尚未构建）并显示面板。返回窗口句柄。
-// 由主线程调用；热键命中时经 gui.post(panel.build_and_show) 排入主线程。
-function build_and_show() :
+var int    win          = 0            // 面板窗口句柄（0 = 未构建 / 已隐藏）
+var int    search_entry = 0            // 搜索输入框
+var int    scope_radio  = 0            // 范围单选组任一成员（用于读组值）
+var int    list_box     = 0            // 记录列表
+var int    status_label = 0            // 底部状态条标签
+var int    search_timer = 0            // 搜索防抖定时器句柄（0 = 无挂起）
+
+var list   _ids         = list_new()   // listbox 行号 → clip id 的并行映射
+var string _hotkey_text = ``           // 状态条显示的实际生效热键（M5 由 hotkey 设置）
+
+var int    _page_limit  = 200          // 一次渲染的最大条数（§8）
+var int    _summary_len = 80           // 列表项内容摘要的最大码点数（§7.3）
+var int    _debounce_ms = 150          // 搜索防抖延时（§7.2）
+
+// ---------------------------------------------------------------------------
+// 纯逻辑：行摘要与时间格式化（不依赖窗口，便于测试）
+// ---------------------------------------------------------------------------
+
+// 毫秒时间戳 → 本地时间字符串（created<=0 时返回空串）
+function format_time(ms) :
+{
+    if (ms <= 0) {
+        return ``
+    }
+    var int secs = (ms / 1000) + timezone()
+    return time_format(secs, `%m-%d %H:%M:%S`)
+}
+
+// 内容摘要：取首行（CR 去除、Tab 压成空格），按码点截断到 _summary_len，空则占位
+function summarize(content) :
+{
+    var string s = str_replace_all(content, `\r`, ``)
+    s = str_replace_all(s, `\t`, ` `)
+    var list lines = str_split(s, `\n`)
+    var string first = list_get(lines, 0)
+    if (str_len(first) > _summary_len) {
+        first = str_sub(first, 0, _summary_len) + `…`
+    }
+    if (str_len(first) == 0) {
+        first = `(空)`
+    }
+    return first
+}
+
+// 组装一条列表项文本：`内容摘要  ·  窗口标题  ·  时间`
+function format_row(content, title, created) :
+{
+    var string w = title
+    if (str_len(w) == 0) {
+        w = `(未知窗口)`
+    }
+    var string row = summarize(content) + `  ·  ` + w
+    var string t = format_time(created)
+    if (str_len(t) > 0) {
+        row = row + `  ·  ` + t
+    }
+    return row
+}
+
+// ---------------------------------------------------------------------------
+// 构建
+// ---------------------------------------------------------------------------
+
+// 构建面板（若已构建则直接返回句柄）。由主线程调用。
+function build() :
 {
     if (win != 0) {
         return win
     }
-    win = gui.window(`ClipZ`, 560, 480, topmost: true)
-    msg = gui.label(win, `ClipZ M0：脚手架已就绪`)
-    gui.pack(msg, expand: true, pady: 24)
+    win = gui.window(`ClipZ`, 560, 480, topmost: true, resizable: true)
+
+    // --- 顶部工具条：搜索框 + 范围单选 + 删除/清空按钮 ---
+    var int top = gui.frame(win)
+    gui.pack(top, side: `top`, fill: `x`, padx: 8, pady: 6)
+
+    search_entry = gui.entry(top, placeholder: `搜索内容或窗口…`,
+                             on_change: `panel.on_search_change`,
+                             command: `panel.on_search_submit`)
+    gui.pack(search_entry, side: `top`, fill: `x`)
+
+    // 范围单选组（group 相同即一组，默认「全部」）
+    var int scopebar = gui.frame(top)
+    gui.pack(scopebar, side: `top`, fill: `x`, pady: 4)
+    var int r_all     = gui.radio(scopebar, `全部`, `scope`, value: `all`,     checked: true, command: `panel.on_scope_change`)
+    var int r_content = gui.radio(scopebar, `内容`, `scope`, value: `content`, command: `panel.on_scope_change`)
+    var int r_window  = gui.radio(scopebar, `窗口`, `scope`, value: `window`,  command: `panel.on_scope_change`)
+    gui.pack(r_all,     side: `left`, padx: 4)
+    gui.pack(r_content, side: `left`, padx: 4)
+    gui.pack(r_window,  side: `left`, padx: 4)
+    scope_radio = r_all
+
+    // 删除 / 清空按钮（靠右）
+    var int btnbar = gui.frame(top)
+    gui.pack(btnbar, side: `top`, fill: `x`, pady: 2)
+    var int del_btn   = gui.button(btnbar, `删除选中`, command: `panel.on_delete`)
+    var int clear_btn = gui.button(btnbar, `清空`,     command: `panel.on_clear`)
+    gui.pack(clear_btn, side: `right`, padx: 4)
+    gui.pack(del_btn,   side: `right`, padx: 4)
+
+    // --- 中部列表 ---
+    list_box = gui.listbox(win, height: 16, selectmode: `single`, scrollbar: true,
+                           command: `panel.on_select`, on_submit: `panel.on_item_click`)
+    gui.pack(list_box, side: `top`, fill: `both`, expand: true, padx: 8, pady: 4)
+
+    // --- 底部状态条：状态文本（左，撑满）+ 退出按钮（右）---
+    var int bottom = gui.frame(win)
+    gui.pack(bottom, side: `bottom`, fill: `x`, padx: 8, pady: 6)
+    status_label = gui.label(bottom, ``)
+    gui.pack(status_label, side: `left`, fill: `x`, expand: true)
+    var int quit_btn = gui.button(bottom, `退出`, command: `panel.on_quit`)
+    gui.pack(quit_btn, side: `right`, padx: 4)
+
+    // 窗口级事件：close 隐藏（非退出，§7.2）、key 处理 Escape/Delete
     gui.on(win, `close`, `panel.on_close`)
-    gui.on(win, `key`, `panel.on_key`)
+    gui.on(win, `key`,   `panel.on_key`)
+
+    _update_status()
     return win
 }
 
-// M0：关闭按钮直接退出程序。
-// M4 起改为「隐藏面板」而非退出（§7.2）。
-function on_close(ev) :
+// 构建（若尚未构建）并显示面板：置顶、聚焦搜索框、按当前查询加载列表。
+// 由主线程调用；热键命中时经 gui.post(panel.build_and_show) 排入主线程（M5）。
+function build_and_show() :
 {
-    gui.quit()
+    build()
+    gui.focus(search_entry)
+    _reload()
+    _update_status()
+    return win
 }
 
-// M0：Escape 退出。M4 起改为隐藏面板。
+// 隐藏面板（§7.2 推荐：销毁窗口，下次热键重建，无残留状态）。程序不退出。
+function hide_panel() :
+{
+    if (search_timer != 0) {
+        gui.after_cancel(search_timer)
+        search_timer = 0
+    }
+    if (win != 0) {
+        gui.destroy(win)
+    }
+    win          = 0
+    search_entry = 0
+    scope_radio  = 0
+    list_box     = 0
+    status_label = 0
+    _ids         = list_new()
+    return 0
+}
+
+// 面板当前是否可见（已构建且未隐藏）
+function is_visible() :
+{
+    return win != 0
+}
+
+// 设置状态条显示的实际生效热键（M5 由 hotkey 模块在注册成功/回退后调用）
+function set_hotkey_text(text) :
+{
+    _hotkey_text = text
+    _update_status()
+    return 1
+}
+
+// ---------------------------------------------------------------------------
+// 列表刷新
+// ---------------------------------------------------------------------------
+
+// 当前范围单选值（content|window|all），异常回退 all
+function _current_scope() :
+{
+    if (scope_radio == 0) {
+        return `all`
+    }
+    var any v = gui.get_value(scope_radio)
+    if (type_of(v) != `string`) {
+        return `all`
+    }
+    if (str_len(v) == 0) {
+        return `all`
+    }
+    return v
+}
+
+// 按当前搜索框文本 + 范围重新查询并渲染列表；返回结果条数。
+function _reload() :
+{
+    if (win == 0) {
+        return 0
+    }
+    var string q = gui.text(search_entry)
+    var list rows = list_new()
+    if (str_len(q) == 0) {
+        rows = store.recent(_page_limit)
+    } else {
+        rows = store.search(q, _current_scope(), _page_limit)
+    }
+    _render(rows)
+    return list_size(rows)
+}
+
+// 把查询结果渲染进 listbox，并重建 行号→id 映射。
+function _render(rows) :
+{
+    _ids = list_new()
+    var list items = list_new()
+    var int i = 0
+    var int n = list_size(rows)
+    while (i < n) {
+        var dict r = list_get(rows, i)
+        list_push(_ids, dict_get(r, `id`))
+        list_push(items, format_row(dict_get(r, `content`), dict_get(r, `win_title`), dict_get(r, `created`)))
+        i = i + 1
+    }
+    gui.listbox_set(list_box, items)
+    return n
+}
+
+// 更新底部状态条：热键 + 记录总数 + 操作提示
+function _update_status() :
+{
+    if (status_label == 0) {
+        return 0
+    }
+    var string hk = _hotkey_text
+    if (str_len(hk) == 0) {
+        hk = config.get(`hotkey`)
+    }
+    var string s = `热键：` + hk
+    s = s + `   记录：` + int_to_str(store.count())
+    s = s + `   单击回填 / Enter 回填 / Delete 删除`
+    gui.set_text(status_label, s)
+    return 0
+}
+
+// 选中行对应的 clip id（无选择/越界返回 0）
+function _selected_id() :
+{
+    if (list_box == 0) {
+        return 0
+    }
+    var any sel = gui.listbox_selection(list_box)
+    if (type_of(sel) != `list`) {
+        return 0
+    }
+    if (list_size(sel) == 0) {
+        return 0
+    }
+    var int row = list_get(sel, 0)
+    if (row < 0 || row >= list_size(_ids)) {
+        return 0
+    }
+    return list_get(_ids, row)
+}
+
+// 公开的刷新入口：供 watcher 经 gui.post 通知「有新记录」时调用（§3.2）。
+// 面板不可见时静默跳过。参数 arg 为 gui.post 透传的新记录 id（此处不直接使用）。
+function refresh_list(arg) :
+{
+    if (win == 0) {
+        return 0
+    }
+    _reload()
+    _update_status()
+    return 0
+}
+
+// 无参刷新别名（供测试/内部直接调用）
+function refresh() :
+{
+    return refresh_list(null)
+}
+
+// ---------------------------------------------------------------------------
+// 公开访问器（供 M5 回填/键盘导航与验收测试使用）
+// ---------------------------------------------------------------------------
+
+// 当前列表显示的行数
+function visible_count() :
+{
+    return list_size(_ids)
+}
+
+// 当前列表中第 i 行对应的 clip id（越界返回 0）——M5「回填第一条」用
+function visible_id(i) :
+{
+    if (i < 0 || i >= list_size(_ids)) {
+        return 0
+    }
+    return list_get(_ids, i)
+}
+
+// 选中行对应的 clip id（无选择/越界返回 0）——删除/回填用
+function selected_id() :
+{
+    return _selected_id()
+}
+
+// 选中第 i 行并滚动到可见
+function select_row(i) :
+{
+    if (list_box != 0 && i >= 0 && i < list_size(_ids)) {
+        gui.listbox_select(list_box, i)
+        gui.listbox_see(list_box, i)
+    }
+    return 0
+}
+
+// 设置搜索框文本并立即按当前范围重查（不触发防抖；供测试/程序化搜索）
+function set_query(q) :
+{
+    if (search_entry != 0) {
+        gui.set_text(search_entry, q)
+    }
+    _reload()
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// 事件处理函数
+// ---------------------------------------------------------------------------
+
+// 搜索框内容变化：重置防抖定时器（~150ms 后执行一次查询）
+function on_search_change(ev) :
+{
+    if (search_timer != 0) {
+        gui.after_cancel(search_timer)
+    }
+    search_timer = gui.after(_debounce_ms, `panel.do_search`)
+    return 0
+}
+
+// 防抖到期：执行查询（由 gui.after 派发，arg 为 null）
+function do_search(arg) :
+{
+    search_timer = 0
+    _reload()
+    return 0
+}
+
+// 搜索框回车：立即查询（取消挂起的防抖）。M5：若列表非空回填第一条并隐藏（§7.2）。
+function on_search_submit(ev) :
+{
+    if (search_timer != 0) {
+        gui.after_cancel(search_timer)
+        search_timer = 0
+    }
+    _reload()
+    return 0
+}
+
+// 范围单选变化：立即按新范围重查
+function on_scope_change(ev) :
+{
+    _reload()
+    return 0
+}
+
+// 列表选择变化（单击 / 方向键）：M4 占位；M5 在此实现「单击回填」（F9）。
+function on_select(ev) :
+{
+    return 0
+}
+
+// 列表 submit（双击 / 回车）：M4 占位；M5 在此实现回填并隐藏面板。
+function on_item_click(ev) :
+{
+    return 0
+}
+
+// 删除选中项（F6）：删除 → 刷新列表与状态条
+function on_delete(ev) :
+{
+    var int id = _selected_id()
+    if (id > 0) {
+        store.delete(id)
+        _reload()
+        _update_status()
+    }
+    return 0
+}
+
+// 清空（F7）：弹确认对话框，确认后 store.clear() → 刷新
+function on_clear(ev) :
+{
+    var any ans = gui.dialog(`清空确认`, `panel.build_clear_dialog`, width: 340, height: 150, parent: win)
+    if (ans != null) {
+        store.clear()
+        _reload()
+        _update_status()
+    }
+    return 0
+}
+
+// 清空确认对话框的构建函数
+function build_clear_dialog(d) :
+{
+    var int msg = gui.label(d, `确定要清空全部剪贴板历史吗？此操作不可撤销。`)
+    gui.pack(msg, padx: 16, pady: 16)
+    var int bar = gui.frame(d)
+    gui.pack(bar, side: `bottom`, fill: `x`, pady: 10)
+    var int ok     = gui.button(bar, `清空`, command: `panel.clear_confirm`)
+    var int cancel = gui.button(bar, `取消`, command: `panel.clear_cancel`)
+    gui.pack(ok,     side: `right`, padx: 8)
+    gui.pack(cancel, side: `right`, padx: 8)
+    gui.dialog_enter(d, `panel.clear_confirm`)   // 对话框内回车 = 确认
+    gui.on(d, `close`, `panel.clear_cancel`)
+    return 0
+}
+
+function clear_confirm(ev) :
+{
+    gui.dialog_ok(dict_get(ev, `window`), true)
+    return 0
+}
+
+function clear_cancel(ev) :
+{
+    gui.dialog_cancel(dict_get(ev, `window`))
+    return 0
+}
+
+// 退出按钮：结束 GUI 主循环（程序退出）
+function on_quit(ev) :
+{
+    gui.quit()
+    return 0
+}
+
+// 窗口关闭请求：隐藏面板而非退出（程序常驻，§7.2）
+function on_close(ev) :
+{
+    hide_panel()
+    return 0
+}
+
+// 窗口按键：Escape 隐藏面板；Delete 删除选中项（§7.2）
 function on_key(ev) :
 {
-    if (dict_get(ev, `key`) == `Escape`) {
-        gui.quit()
+    var any k = dict_get(ev, `key`)
+    if (type_of(k) == `string`) {
+        if (k == `Escape`) {
+            hide_panel()
+        } else if (k == `Delete`) {
+            on_delete(ev)
+        }
     }
+    return 0
 }

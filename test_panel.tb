@@ -1,0 +1,191 @@
+// test_panel.tb — M4 验收测试
+// 见 docs/设计文档.md §14 M4：搜索框/范围/列表/删除/清空/状态条，手动搜索、删除、清空、显示均工作。
+//
+// 分两层：
+//   A. 纯逻辑（始终运行）：行摘要 summarize、时间格式化 format_time、行组装 format_row。
+//      这些是列表「显示」的核心，无需窗口即可确定性断言。
+//   B. GUI 集成（offscreen 可用时运行）：构建面板 → 校验列表映射（行号→id）、
+//      程序化搜索、删除选中、清空刷新。用 SDL offscreen 视频驱动无头运行，
+//      借助 panel 公开访问器（visible_count/visible_id/select_row/set_query）断言数据模型。
+//      模态「清空确认」对话框走独立事件循环，不在无头测试里触发；改测 store.clear()+refresh()。
+//
+// 若当前环境无法初始化 GUI 视频（缺少显示且 offscreen 不可用），B 段标注 SKIP，
+// 只跑 A 段。请在真实桌面或支持 offscreen 的环境重跑以完成完整验收。
+
+use gui
+use store
+use panel
+
+// ---------------------------------------------------------------------------
+// 断言辅助
+// ---------------------------------------------------------------------------
+
+var int _pass = 0
+var int _fail = 0
+var int _skip = 0
+
+function check(cond, label) :
+{
+    if (cond) {
+        _pass = _pass + 1
+        print(`  [PASS] ${label}`)
+    } else {
+        _fail = _fail + 1
+        print(`  [FAIL] ${label}`)
+    }
+    return 0
+}
+
+function skip(label) :
+{
+    _skip = _skip + 1
+    print(`  [SKIP] ${label}`)
+    return 0
+}
+
+function section(title) :
+{
+    print(``)
+    print(`== ${title} ==`)
+    return 0
+}
+
+print(`=== panel M4 验收测试 ===`)
+
+// ---------------------------------------------------------------------------
+// A. 纯逻辑（始终运行）
+// ---------------------------------------------------------------------------
+
+section(`summarize 首行摘要`)
+check(panel.summarize(`hello`) == `hello`, `单行原样返回`)
+check(panel.summarize(`line1\nline2`) == `line1`, `多行取首行`)
+check(panel.summarize(`a\r\nb`) == `a`, `CRLF 归一后取首行`)
+check(panel.summarize(`a\tb`) == `a b`, `制表符压成空格`)
+check(panel.summarize(``) == `(空)`, `空内容占位 (空)`)
+check(panel.summarize(`\nsecond`) == `(空)`, `首行为空时占位`)
+
+var string longstr = str_repeat(`x`, 100)
+var string cut = panel.summarize(longstr)
+check(str_len(cut) == 81, `超长按码点截断到 80 + 省略号（实际 ${str_len(cut)}）`)
+check(str_ends_with(cut, `…`), `截断以省略号结尾`)
+
+section(`format_time 时间格式化`)
+check(panel.format_time(0) == ``, `created<=0 返回空串`)
+check(panel.format_time(-5) == ``, `负时间戳返回空串`)
+var string ft = panel.format_time(1000)
+check(str_len(ft) == 14, `毫秒→本地时间 MM-DD HH:MM:SS 定长 14（实际 ${str_len(ft)} = "${ft}"）`)
+check(str_char_at(ft, 2) == `-` && str_char_at(ft, 5) == ` `, `日期分隔符位置正确`)
+check(str_char_at(ft, 8) == `:` && str_char_at(ft, 11) == `:`, `时间分隔符位置正确`)
+
+section(`format_row 行组装`)
+check(panel.format_row(`hello`, `Win`, 0) == `hello  ·  Win`, `无时间戳时省略时间段`)
+check(panel.format_row(`hello`, ``, 0) == `hello  ·  (未知窗口)`, `空标题占位 (未知窗口)`)
+var string row_t = panel.format_row(`hello`, `Win`, 1000)
+check(str_starts_with(row_t, `hello  ·  Win  ·  `), `含时间戳时追加时间段`)
+var string row_long = panel.format_row(str_repeat(`y`, 100), `W`, 0)
+check(str_starts_with(row_long, str_repeat(`y`, 80) + `…  ·  W`), `长内容行首被摘要截断`)
+
+// ---------------------------------------------------------------------------
+// B. GUI 集成（offscreen 可用时运行）
+// ---------------------------------------------------------------------------
+
+// 强制无头视频驱动（若外部未显式设置），使测试在无显示器环境也能跑
+if (str_len(env_get(`SDL_VIDEO_DRIVER`)) == 0) {
+    env_set(`SDL_VIDEO_DRIVER`, `offscreen`)
+}
+
+// 探测 GUI 视频是否可初始化（不触碰 panel 状态）
+var bool gui_ok = false
+try {
+    var int probe = gui.window(`__probe__`, 10, 10)
+    gui.destroy(probe)
+    gui_ok = true
+} catch (e) {
+    gui_ok = false
+    print(`  GUI 视频不可用：${e}`)
+}
+
+// 独立测试根目录 + 注入固定数据
+var string root = dir_current() + `/_paneltest`
+dir_create(root)
+var int ok = store.init(root)
+check(ok == 1, `store.init 返回 1`)
+store.clear()
+
+var int id_a = store.record(`alpha 第一条`, `WinA`, `pa.exe`, 1000)
+var int id_b = store.record(`beta 你好世界`, `WinB`, `pb.exe`, 2000)
+var int id_c = store.record(`gamma content`, `WinC`, `pc.exe`, 3000)
+check(id_a > 0 && id_b > 0 && id_c > 0, `注入 3 条记录`)
+check(store.count() == 3, `注入后总数 == 3`)
+
+if (gui_ok) {
+    section(`面板构建与列表映射`)
+    panel.build_and_show()
+    gui.update(0)
+    check(panel.is_visible(), `build_and_show 后面板可见`)
+    check(panel.visible_count() == 3, `列表显示 3 行`)
+    // recent 倒序：最新（id_c, ts=3000）在第 0 行
+    check(panel.visible_id(0) == id_c, `第 0 行是最新记录 id_c`)
+    check(panel.visible_id(1) == id_b, `第 1 行是 id_b`)
+    check(panel.visible_id(2) == id_a, `第 2 行是 id_a`)
+    check(panel.visible_id(9) == 0, `越界行返回 0`)
+
+    section(`程序化搜索（内容 / 全部）`)
+    panel.set_query(`alpha`)
+    check(panel.visible_count() == 1, `搜索 'alpha' 命中 1 行`)
+    check(panel.visible_id(0) == id_a, `命中行是 id_a`)
+    panel.set_query(`你好`)
+    check(panel.visible_count() == 1, `搜索中文 '你好' 命中 1 行`)
+    check(panel.visible_id(0) == id_b, `中文命中行是 id_b`)
+    panel.set_query(`不存在zzz`)
+    check(panel.visible_count() == 0, `无匹配时列表为空`)
+    panel.set_query(``)
+    check(panel.visible_count() == 3, `清空查询恢复全部 3 行`)
+
+    section(`删除选中项（F6）`)
+    panel.select_row(0)
+    var int del_id = panel.selected_id()
+    check(del_id == id_c, `选中第 0 行 → selected_id == id_c`)
+    panel.on_delete(dict_new())
+    check(store.count() == 2, `删除后 DB 总数 == 2`)
+    check(panel.visible_count() == 2, `删除后列表刷新为 2 行`)
+    check(store.get_content(del_id) == ``, `被删记录内容已消失`)
+
+    section(`清空刷新（F7 数据面）`)
+    store.clear()
+    panel.refresh()
+    check(panel.visible_count() == 0, `清空并刷新后列表为空`)
+    check(store.count() == 0, `清空后 DB 总数 == 0`)
+
+    section(`隐藏面板（§7.2 重建策略）`)
+    panel.hide_panel()
+    check(panel.is_visible() == false, `hide_panel 后不可见`)
+    // 重新注入并重建，验证「销毁+重建」无残留
+    var int id_d = store.record(`delta 重建后`, `WinD`, `pd.exe`, 4000)
+    panel.build_and_show()
+    gui.update(0)
+    check(panel.is_visible(), `重建后面板再次可见`)
+    check(panel.visible_count() == 1 && panel.visible_id(0) == id_d, `重建后加载最新数据`)
+    panel.hide_panel()
+} else {
+    section(`GUI 集成（列表映射 / 搜索 / 删除 / 清空 / 隐藏）`)
+    skip(`GUI 视频不可用，跳过面板集成用例`)
+}
+
+// ---------------------------------------------------------------------------
+// 收尾
+// ---------------------------------------------------------------------------
+
+section(`收尾`)
+store.close()
+file_delete(root + `/data/clipz.db`)
+
+print(``)
+print(`=== 结果：${_pass} 通过, ${_fail} 失败, ${_skip} 跳过 ===`)
+if (_fail == 0 && _skip == 0) {
+    print(`M4 面板 UI 验收通过 ✓`)
+} else if (_fail == 0) {
+    print(`M4 纯逻辑用例通过；GUI 用例被跳过 —— 请在支持显示/offscreen 的环境重跑以完成完整验收`)
+} else {
+    print(`M4 存在失败项 ✗`)
+}
