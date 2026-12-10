@@ -5,8 +5,10 @@
 //     · 搜索防抖 ~150ms（§7.2）：change 时重置定时器，到期执行一次查询。
 //     · 「隐藏面板」采用 §7.2 推荐做法：gui.destroy 窗口 + 下次热键命中时重建，
 //       无残留状态；面板构建封装为 build()/build_and_show()。
-//     · 单击/回车「回填剪贴板」（F9）属于 M5：on_select / on_item_click 目前为占位，
-//       M5 会接入 watcher.mark_self_write + winclip.clip_write + hide_panel。
+//     · M5：单击/回车「回填剪贴板」（F9）——on_select / on_item_click / 搜索框回车
+//       取该行完整文本 → watcher.mark_self_write（防监视自激，§10.3）→ winclip.clip_write
+//       → hide_panel；热键命中经 gui.post(panel.show_panel) 唤起（show_panel 为 build_and_show 的
+//       单参包装，因 gui.post 以 fn(arg) 形式派发）。状态条热键文本取自 hotkey.display_text()。
 //
 // 事件处理函数名一律用 `panel.xxx` 限定形式：panel 非入口模块，gui 经 invoke() 派发
 // 处理函数时按注册名解析，非入口模块的函数名带模块前缀（functions.md）。
@@ -14,6 +16,9 @@
 use gui
 use config
 use store
+use watcher
+use winclip
+use hotkey
 
 // ---------------------------------------------------------------------------
 // 模块级状态
@@ -27,7 +32,8 @@ var int    status_label = 0            // 底部状态条标签
 var int    search_timer = 0            // 搜索防抖定时器句柄（0 = 无挂起）
 
 var list   _ids         = list_new()   // listbox 行号 → clip id 的并行映射
-var string _hotkey_text = ``           // 状态条显示的实际生效热键（M5 由 hotkey 设置）
+var string _hotkey_text = ``           // 状态条显示的实际生效热键（空则取 hotkey.display_text()）
+var bool   _quit        = false        // 退出请求标志（主循环轮询，见 main.tb）
 
 var int    _page_limit  = 200          // 一次渲染的最大条数（§8）
 var int    _summary_len = 80           // 列表项内容摘要的最大码点数（§7.3）
@@ -175,7 +181,14 @@ function is_visible() :
     return win != 0
 }
 
-// 设置状态条显示的实际生效热键（M5 由 hotkey 模块在注册成功/回退后调用）
+// 热键命中时经 gui.post(panel.show_panel, 0) 排入主线程：构建/置顶面板。
+// gui.post 以 fn(arg) 形式派发，故用单参包装转发给无参的 build_and_show()。
+function show_panel(arg) :
+{
+    return build_and_show()
+}
+
+// 设置状态条显示的实际生效热键（hotkey 模块注册成功/回退后可经 gui.post 调用）
 function set_hotkey_text(text) :
 {
     _hotkey_text = text
@@ -244,6 +257,9 @@ function _update_status() :
         return 0
     }
     var string hk = _hotkey_text
+    if (str_len(hk) == 0) {
+        hk = hotkey.display_text()
+    }
     if (str_len(hk) == 0) {
         hk = config.get(`hotkey`)
     }
@@ -338,6 +354,51 @@ function set_query(q) :
 }
 
 // ---------------------------------------------------------------------------
+// 回填（F9）
+// ---------------------------------------------------------------------------
+
+// 把 id 对应记录的完整文本回填到系统剪贴板，随后隐藏面板。
+// 顺序严格：先 mark_self_write 置自写标记（防监视任务把本次回填再次入库，§10.3），
+// 再 winclip.clip_write 写入，最后 hide_panel 让用户回到原应用粘贴。成功返回 1。
+function refill(id) :
+{
+    if (id <= 0) {
+        return 0
+    }
+    var string text = store.get_content(id)
+    if (str_len(text) == 0) {
+        return 0
+    }
+    watcher.mark_self_write(text)
+    winclip.clip_write(text)
+    hide_panel()
+    return 1
+}
+
+// 从 listbox 事件（change/submit）取 ev.arg 行号 → clip id（越界/缺失返回 0）
+function _row_id_from_ev(ev) :
+{
+    var any a = dict_get(ev, `arg`)
+    if (type_of(a) == `int`) {
+        var int row = a
+        if (row >= 0 && row < list_size(_ids)) {
+            return list_get(_ids, row)
+        }
+    }
+    return 0
+}
+
+// 事件驱动的回填：优先用事件携带的行号，回退到当前选中行
+function _refill_ev(ev) :
+{
+    var int id = _row_id_from_ev(ev)
+    if (id <= 0) {
+        id = _selected_id()
+    }
+    return refill(id)
+}
+
+// ---------------------------------------------------------------------------
 // 事件处理函数
 // ---------------------------------------------------------------------------
 
@@ -359,7 +420,7 @@ function do_search(arg) :
     return 0
 }
 
-// 搜索框回车：立即查询（取消挂起的防抖）。M5：若列表非空回填第一条并隐藏（§7.2）。
+// 搜索框回车：立即查询（取消挂起的防抖）；若列表非空，回填第一条（最相关）并隐藏（§7.2）。
 function on_search_submit(ev) :
 {
     if (search_timer != 0) {
@@ -367,6 +428,9 @@ function on_search_submit(ev) :
         search_timer = 0
     }
     _reload()
+    if (list_size(_ids) > 0) {
+        return refill(list_get(_ids, 0))
+    }
     return 0
 }
 
@@ -377,16 +441,16 @@ function on_scope_change(ev) :
     return 0
 }
 
-// 列表选择变化（单击 / 方向键）：M4 占位；M5 在此实现「单击回填」（F9）。
+// 列表选择变化（单击 / 方向键）：回填该行内容到剪贴板（F9）并隐藏面板。
 function on_select(ev) :
 {
-    return 0
+    return _refill_ev(ev)
 }
 
-// 列表 submit（双击 / 回车）：M4 占位；M5 在此实现回填并隐藏面板。
+// 列表 submit（双击 / 回车）：回填该行内容并隐藏面板（F9）。
 function on_item_click(ev) :
 {
-    return 0
+    return _refill_ev(ev)
 }
 
 // 删除选中项（F6）：删除 → 刷新列表与状态条
@@ -441,11 +505,19 @@ function clear_cancel(ev) :
     return 0
 }
 
-// 退出按钮：结束 GUI 主循环（程序退出）
+// 退出按钮：置退出标志并结束 GUI 主循环（程序退出）。
+// 主循环（main.tb）轮询 quit_requested()，故此处必须置 _quit。
 function on_quit(ev) :
 {
+    _quit = true
     gui.quit()
     return 0
+}
+
+// 主循环是否应退出（供 main.tb 的常驻循环轮询）
+function quit_requested() :
+{
+    return _quit
 }
 
 // 窗口关闭请求：隐藏面板而非退出（程序常驻，§7.2）

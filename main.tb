@@ -1,13 +1,15 @@
 // main.tb — ClipZ 入口
 // 见 docs/设计文档.md §3、§6.2
 //
-// M4：装配 store + 面板 + 剪贴板监视任务，跑 gui.mainloop()。
-//     面板在启动时即显示（M5 起改为初始隐藏、由全局热键 gui.post(build_and_show) 唤起）。
-//     全局热键任务 hotkey.run() 在 M5 接入。
+// M5：装配 store + 剪贴板监视 + 全局热键，面板初始隐藏、由热键 gui.post(panel.show_panel) 唤起。
+//     · 热键任务在自身线程注册热键并泵消息（§4.5），命中即 gui.post 到主线程构建/置顶面板。
+//     · 主循环不用 gui.mainloop()：它在窗口数为 0 时立即返回，而本程序面板常驻隐藏（销毁式隐藏，
+//       §7.2），故改用 gui.update() 自建常驻循环，直到 panel 收到「退出」请求。
 
 use gui
 use store
 use watcher
+use hotkey
 use panel
 
 // 初始化存储（root 为空 → config.home → 当前工作目录，见 §5.1）
@@ -18,15 +20,22 @@ if (store.init(``) == 0) {
 // 新记录到达时通知面板刷新（gui.post 排到主线程执行，见 §3.2）
 watcher.set_record_handler(`panel.refresh_list`)
 
-// 构建并显示面板（加载最近记录）
-panel.build_and_show()
+// 热键命中时唤起面板（gui.post 排到主线程执行，见 §10.2）
+hotkey.set_show_handler(`panel.show_panel`)
 
-// 启动剪贴板监视后台任务（fire-and-forget；任务内 thread_set_background）
+// 面板初始隐藏：不在此构建，等首次热键命中经 gui.post 重建（§7.2）
+
+// 启动后台任务（fire-and-forget；任务内各自 thread_set_background）
 emit watcher.run()
+emit hotkey.run()
 
-// 主线程事件循环（等待输入时释放解释器锁，后台任务照常运行）
-gui.mainloop()
+// 主线程常驻事件循环：轮询/派发事件（含 gui.post 排入的回调），等待时释放解释器锁，
+// 后台监视/热键任务照常运行。窗口数为 0（面板隐藏）时循环不退出，程序常驻。
+while (!panel.quit_requested()) {
+    gui.update(100)
+}
 
-// 收尾：停止监视、关闭存储
+// 收尾：停止热键与监视、关闭存储
+hotkey.shutdown()
 watcher.stop()
 store.close()

@@ -1,9 +1,182 @@
 // hotkey.tb — 全局热键 emit 任务
 // 见 docs/设计文档.md §4.5、§10.2、§12
 //
-// M0：占位。M5 实现「register(win+c) → 失败回退 → wait 循环 → gui.post(show_panel)」。
+// M5：注册全局热键（先试主热键 Win+C，失败自动回退 hotkey_fallback，默认 Ctrl+Alt+V）
+//     → 常驻 wait 循环（winclip 插件在 blocking 区泵消息，释放解释器锁，不冻 GUI）
+//     → 命中即 gui.post(show_panel) 把「构建/置顶面板」排到主线程。
+//
+// 运行模型：`emit hotkey.run()` 起一个后台任务（thread_set_background）。
+//   · 注册与泵消息必须在同一线程上（热键消息投递到注册线程的队列，§4.5）；
+//     register() 由 run() 事件体在该任务线程内调用，故满足此约束。
+//   · 命中回调只用 gui.post（emit 任务里唯一可用的 gui 函数，§3.1）。
+//   · register()/wait_once() 抽为独立函数，便于测试单步驱动（无需真起后台任务）。
 
-function run() :
+use config
+use winclip
+use gui
+
+// ---------------------------------------------------------------------------
+// 模块级状态
+// ---------------------------------------------------------------------------
+
+var bool   _running      = false   // wait 循环是否运行
+var string _active_combo = ``      // 实际生效的热键组合串（`` = 注册全部失败）
+var string _show_handler = ``      // 命中时 gui.post 的处理函数名（panel.show_panel）
+var int    _wait_ms      = 50      // 单次 wait 的最大阻塞毫秒数
+
+// ---------------------------------------------------------------------------
+// 热键文本美化（供状态条显示）
+// ---------------------------------------------------------------------------
+
+// 把 `ctrl+alt+v` 美化为 `Ctrl+Alt+V`（逐段首字母大写，仅 ASCII）
+function pretty(combo) :
 {
+    var list parts = str_split(str_lower(combo), `+`)
+    var string res = ``
+    var int i = 0
+    while (i < list_size(parts)) {
+        var string t = list_get(parts, i)
+        if (str_len(t) > 0) {
+            t = str_upper(str_sub(t, 0, 1)) + str_sub(t, 1, str_len(t))
+        }
+        if (str_len(res) > 0) {
+            res = res + `+`
+        }
+        res = res + t
+        i = i + 1
+    }
+    return res
+}
+
+// 状态条展示文本（§12）：
+//   主热键生效   → `Win+C`
+//   回退生效     → `Ctrl+Alt+V（Win+C 被系统占用）`
+//   全部失败     → `(无可用热键)`
+function display_text() :
+{
+    var string primary = config.get(`hotkey`)
+    if (str_len(_active_combo) == 0) {
+        return `(无可用热键)`
+    }
+    if (_active_combo == primary) {
+        return pretty(_active_combo)
+    }
+    return pretty(_active_combo) + `（` + pretty(primary) + ` 被系统占用）`
+}
+
+// 实际生效的热键组合串（`` = 尚未注册 / 全部失败）
+function active_combo() :
+{
+    return _active_combo
+}
+
+// ---------------------------------------------------------------------------
+// 注册（主热键 → 回退）
+// ---------------------------------------------------------------------------
+
+// 尝试注册主热键，失败则回退。返回实际生效的组合串（`` = 全部失败）。
+// 必须在 wait 循环所在的同一线程调用（§4.5）。
+function register() :
+{
+    var string primary = config.get(`hotkey`)
+    if (winclip.hotkey_register_str(primary) == 1) {
+        _active_combo = primary
+        return _active_combo
+    }
+    var string fb = config.get(`hotkey_fallback`)
+    if (str_len(fb) > 0 && winclip.hotkey_register_str(fb) == 1) {
+        _active_combo = fb
+        return _active_combo
+    }
+    _active_combo = ``
+    return ``
+}
+
+// ---------------------------------------------------------------------------
+// 命中处理
+// ---------------------------------------------------------------------------
+
+// 注册「热键命中」时 gui.post 的处理函数名（如 `panel.show_panel`）。
+function set_show_handler(name) :
+{
+    _show_handler = name
+    return 1
+}
+
+// 命中时把面板唤起排到主线程（gui.post 是 emit 任务里唯一可用的 gui 函数）
+function _fire_show() :
+{
+    if (str_len(_show_handler) > 0) {
+        gui.post(_show_handler, 0)
+    }
+    return 1
+}
+
+// 单次等待：泵消息至多 _wait_ms 毫秒。
+//   命中(1)  → _fire_show()，返回 1
+//   退出(-1) → 置 _running=false，返回 -1
+//   超时(0)  → 返回 0
+// 抽为独立函数便于测试；插件不可用时 winclip.hotkey_wait 降级为 sleep+超时。
+function wait_once(ms) :
+{
+    var int hit = winclip.hotkey_wait(ms)
+    if (hit == 1) {
+        _fire_show()
+        return 1
+    }
+    if (hit < 0) {
+        _running = false
+        return -1
+    }
     return 0
+}
+
+// ---------------------------------------------------------------------------
+// 生命周期
+// ---------------------------------------------------------------------------
+
+// 初始化：置运行标志、注册热键。返回实际生效组合串。
+// 由 run() 事件体在任务线程内调用，也可在测试里单独调用。
+function start() :
+{
+    _running = true
+    return register()
+}
+
+// 请求停止 wait 循环（run() 会在下一次条件判断处退出）
+function stop() :
+{
+    _running = false
+    return 1
+}
+
+function is_running() :
+{
+    return _running
+}
+
+// 停止并注销热键（收尾用）
+function shutdown() :
+{
+    _running = false
+    winclip.hotkey_unregister()
+    return 1
+}
+
+// ---------------------------------------------------------------------------
+// 后台任务（emit 目标）
+// ---------------------------------------------------------------------------
+
+// 常驻热键泵循环：`emit hotkey.run()` 启动。标为后台任务，
+// 不计入 thread_join_all()、程序收尾不被它拖住（§3.1）。
+// 注册与泵消息都在本任务线程上，满足「同一线程」约束（§4.5）。
+event run() :
+body:
+{
+    thread_set_background()
+    start()
+    while (_running) {
+        wait_once(_wait_ms)
+    }
+    winclip.hotkey_unregister()
 }
