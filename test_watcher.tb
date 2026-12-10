@@ -1,0 +1,201 @@
+// test_watcher.tb — M3 验收测试
+// 见 docs/设计文档.md §14 M3：在别的应用复制文本，DB 出现新记录，窗口标题正确。
+//
+// 无法自动化「切换到别的应用手工复制」，故用 winclip.clip_write 模拟外部复制：
+// 关键区别在于——外部复制不会调用 watcher.mark_self_write，因此监视任务应当入库；
+// 而本程序回填会先 mark_self_write，监视任务应识别并跳过（防自激，§10.3）。
+//
+// 单步驱动 poll_once()（而非 emit 常驻 run()），使采集/去重/防自激可确定性断言。
+//
+// 环境自适应：剪贴板访问需要交互式窗口站。若当前进程无法打开剪贴板
+// （如无人值守的自动化终端 / 服务上下文），与剪贴板读写相关的用例标注 SKIP，
+// 只跑与剪贴板无关的逻辑用例。请在真实桌面上运行以完成完整验收。
+
+use store
+use winclip
+use watcher
+
+// ---------------------------------------------------------------------------
+// 断言辅助
+// ---------------------------------------------------------------------------
+
+var int _pass = 0
+var int _fail = 0
+var int _skip = 0
+
+function check(cond, label) :
+{
+    if (cond) {
+        _pass = _pass + 1
+        print(`  [PASS] ${label}`)
+    } else {
+        _fail = _fail + 1
+        print(`  [FAIL] ${label}`)
+    }
+    return 0
+}
+
+function skip(label) :
+{
+    _skip = _skip + 1
+    print(`  [SKIP] ${label}`)
+    return 0
+}
+
+function section(title) :
+{
+    print(``)
+    print(`== ${title} ==`)
+    return 0
+}
+
+// 取 list-of-dict 第 i 行的某列（行不存在时返回 notfound，调用方保证 i 合法）
+function cell(rows, i, key) :
+{
+    if (list_size(rows) <= i) {
+        return ``
+    }
+    var any row = list_get(rows, i)
+    if (type_of(row) != `dict`) {
+        return ``
+    }
+    return dict_get(row, key)
+}
+
+// ---------------------------------------------------------------------------
+// 准备
+// ---------------------------------------------------------------------------
+
+print(`=== watcher M3 验收测试 ===`)
+
+section(`前置条件`)
+var bool plugin_ok = winclip.available()
+check(plugin_ok, `winclip 插件已加载`)
+
+var string root = dir_current() + `/_watchertest`
+dir_create(root)
+var int ok = store.init(root)
+check(ok == 1, `store.init 返回 1`)
+store.clear()
+check(store.count() == 0, `清空后 count() == 0`)
+
+// 探测剪贴板是否可访问（需要交互式窗口站；无人值守终端下会被拒绝）
+var bool clip_ok = false
+if (plugin_ok) {
+    var string probe = `__clipz_probe__`
+    var int pw = winclip.clip_write(probe)
+    var string prb = winclip.clip_read()
+    clip_ok = (pw == 1 && prb == probe)
+}
+if (clip_ok) {
+    print(`  剪贴板可访问 → 运行完整流程`)
+} else {
+    print(`  剪贴板不可访问（当前进程无法打开系统剪贴板）`)
+    print(`  → 剪贴板相关用例 SKIP；请在交互式桌面上重跑以完成 M3 验收`)
+}
+
+// ---------------------------------------------------------------------------
+// A. 与剪贴板无关的逻辑用例（始终运行）
+// ---------------------------------------------------------------------------
+
+section(`生命周期`)
+watcher.start()
+check(watcher.is_running(), `start 后 is_running() == true`)
+watcher.stop()
+check(watcher.is_running() == false, `stop 后 is_running() == false`)
+watcher.start()   // 复位为运行态，供后续用例使用
+
+section(`防自激标记逻辑（§10.3）`)
+var string s1 = `本程序回填内容 A`
+var string s2 = `别的内容 B`
+watcher.clear_self_write()
+check(watcher.is_self_write(s1) == false, `无标记时 is_self_write == false`)
+watcher.mark_self_write(s1)
+check(watcher.is_self_write(s1) == true, `mark 后同内容 is_self_write == true`)
+check(watcher.is_self_write(s2) == false, `mark 后异内容 is_self_write == false`)
+watcher.clear_self_write()
+check(watcher.is_self_write(s1) == false, `clear 后 is_self_write == false`)
+
+// ---------------------------------------------------------------------------
+// B. 剪贴板相关用例（仅在剪贴板可访问时运行）
+// ---------------------------------------------------------------------------
+
+if (clip_ok) {
+    // 复位存储与监视基线
+    store.clear()
+    watcher.clear_self_write()
+    watcher.start()
+
+    section(`外部复制采集`)
+    var string ext1 = `ClipZ M3 测试 你好世界 🎉`
+    winclip.clip_write(ext1)               // 模拟「别的应用」复制：不 mark_self_write
+    var int id1 = watcher.poll_once()
+    check(id1 > 0, `poll_once 采集到新记录`)
+    check(store.count() == 1, `入库后总数 == 1`)
+
+    var list rows = store.recent(10)
+    check(list_size(rows) == 1, `recent 返回 1 条`)
+    check(cell(rows, 0, `content`) == ext1, `内容与复制文本一致（含中文/emoji）`)
+    check(cell(rows, 0, `created`) > 0, `created 时间戳已写入`)
+
+    var string title = cell(rows, 0, `win_title`)
+    var string proc  = cell(rows, 0, `win_proc`)
+    print(`     来源窗口标题: "${title}"`)
+    print(`     来源进程名  : "${proc}"`)
+    check(type_of(title) == `string`, `win_title 为字符串（采集未崩溃）`)
+
+    section(`无变化不重复采集`)
+    var int id_none = watcher.poll_once()  // 剪贴板未再变化
+    check(id_none == 0, `序列号未变时 poll_once 返回 0`)
+    check(store.count() == 1, `总数仍为 1（未重复入库）`)
+
+    section(`第二次外部复制`)
+    var string ext2 = `第二条外部内容 second clip`
+    winclip.clip_write(ext2)
+    var int id2 = watcher.poll_once()
+    check(id2 > 0, `采集到第二条记录`)
+    check(store.count() == 2, `总数 == 2`)
+    check(store.get_content(id2) == ext2, `第二条内容正确`)
+
+    section(`防自激（回填不被记录）`)
+    var string selftext = `本程序回填的内容 self-write`
+    watcher.mark_self_write(selftext)      // 回填前打自写标记
+    winclip.clip_write(selftext)           // 模拟回填：写回剪贴板（会推高序列号）
+    var int id_self = watcher.poll_once()
+    check(id_self == 0, `命中自写标记 → 不入库（poll_once 返回 0）`)
+    check(store.count() == 2, `总数仍为 2（自激被拦截）`)
+    watcher.clear_self_write()
+
+    section(`连续去重`)
+    store.clear()
+    watcher.start()                        // 重置基线，避免残留序列号影响
+    var string dup = `重复内容 dedup`
+    winclip.clip_write(dup)
+    var int d1 = watcher.poll_once()
+    winclip.clip_write(dup)                // 再次写入相同内容，序列号变化
+    var int d2 = watcher.poll_once()
+    check(d1 > 0 && d2 == d1, `相同内容复用同一 id`)
+    check(store.count() == 1, `去重后总数 == 1`)
+} else {
+    section(`外部复制采集 / 防自激 / 去重（剪贴板相关）`)
+    skip(`剪贴板不可访问，跳过采集/防自激/去重的实机验证`)
+}
+
+// ---------------------------------------------------------------------------
+// 收尾
+// ---------------------------------------------------------------------------
+
+section(`收尾`)
+watcher.stop()
+store.close()
+file_delete(root + `/data/clipz.db`)
+
+print(``)
+print(`=== 结果：${_pass} 通过, ${_fail} 失败, ${_skip} 跳过 ===`)
+if (_fail == 0 && _skip == 0) {
+    print(`M3 监视任务验收通过 ✓`)
+} else if (_fail == 0) {
+    print(`M3 逻辑用例通过；剪贴板用例被跳过 —— 请在交互式桌面上重跑以完成完整验收`)
+} else {
+    print(`M3 存在失败项 ✗`)
+}
