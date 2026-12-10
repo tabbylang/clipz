@@ -1,0 +1,10 @@
+// watcher.tb — 剪贴板监视 emit 任务
+// 见 docs/设计文档.md §3.1、§10.1、§10.3
+//
+// M0：占位。M3 实现「轮询序列号 → 读文本+来源窗口 → store.record」，
+// 并处理防自激（自写标记 hash+时间窗）。
+
+function run() :
+{
+    return 0
+}

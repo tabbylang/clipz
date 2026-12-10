@@ -1,0 +1,40 @@
+// panel.tb — GUI 面板构建与交互回调
+// 见 docs/设计文档.md §7
+//
+// M0：仅弹出空面板，验证脚手架跑通。
+// M4 会补齐：搜索框、范围单选、listbox、删除/清空按钮、状态条。
+
+use gui
+
+var int win = 0
+var int msg = 0
+
+// 构建（若尚未构建）并显示面板。返回窗口句柄。
+// 由主线程调用；热键命中时经 gui.post(panel.build_and_show) 排入主线程。
+function build_and_show() :
+{
+    if (win != 0) {
+        return win
+    }
+    win = gui.window(`ClipZ`, 560, 480, topmost: true)
+    msg = gui.label(win, `ClipZ M0：脚手架已就绪`)
+    gui.pack(msg, expand: true, pady: 24)
+    gui.on(win, `close`, `panel.on_close`)
+    gui.on(win, `key`, `panel.on_key`)
+    return win
+}
+
+// M0：关闭按钮直接退出程序。
+// M4 起改为「隐藏面板」而非退出（§7.2）。
+function on_close(ev) :
+{
+    gui.quit()
+}
+
+// M0：Escape 退出。M4 起改为隐藏面板。
+function on_key(ev) :
+{
+    if (dict_get(ev, `key`) == `Escape`) {
+        gui.quit()
+    }
+}

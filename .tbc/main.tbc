@@ -1,0 +1,27 @@
+V,1
+0,8
+1,2
+2,use gui
+3,use
+3,gui
+0,9
+1,2
+2,use panel
+3,use
+3,panel
+0,11
+1,5
+2,panel.build_and_show()
+3,panel
+5,.
+3,build_and_show
+5,(
+5,)
+0,12
+1,5
+2,gui.mainloop()
+3,gui
+5,.
+3,mainloop
+5,(
+5,)

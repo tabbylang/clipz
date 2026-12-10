@@ -1,0 +1,12 @@
+// main.tb — ClipZ 入口
+// 见 docs/设计文档.md §3、§6.2
+//
+// M0：脚手架。装配面板、跑 gui.mainloop()。
+// 后续里程碑会在这里启动 emit watcher.run() / emit hotkey.run()、
+// 载入配置、初始化 store 等。
+
+use gui
+use panel
+
+panel.build_and_show()
+gui.mainloop()

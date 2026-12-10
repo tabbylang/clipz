@@ -1,0 +1,29 @@
+// config.tb — 配置加载（热键、上限、路径覆盖）
+// 见 docs/设计文档.md §12
+//
+// M0：占位。M6 补齐 <ROOT>/clipz.cfg 的 key=value 解析。
+
+var string VERSION = `0.1.0-m0`
+
+// 默认配置。M6 会用 clipz.cfg 覆盖同名键。
+var dict DEFAULTS = dict_new()
+
+function init_defaults() :
+{
+    dict_set(DEFAULTS, `hotkey`,           `win+c`)
+    dict_set(DEFAULTS, `hotkey_fallback`,  `ctrl+alt+v`)
+    dict_set(DEFAULTS, `poll_ms`,          300)
+    dict_set(DEFAULTS, `max_items`,        2000)
+    dict_set(DEFAULTS, `max_content_kb`,   256)
+    dict_set(DEFAULTS, `home`,             ``)
+    dict_set(DEFAULTS, `dedup_move_top`,   false)
+    return 0
+}
+
+init_defaults()
+
+// 读一个配置项；M0 只返回默认值。
+function get(key) :
+{
+    return dict_get(DEFAULTS, key)
+}

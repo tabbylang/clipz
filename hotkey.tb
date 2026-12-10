@@ -1,0 +1,9 @@
+// hotkey.tb — 全局热键 emit 任务
+// 见 docs/设计文档.md §4.5、§10.2、§12
+//
+// M0：占位。M5 实现「register(win+c) → 失败回退 → wait 循环 → gui.post(show_panel)」。
+
+function run() :
+{
+    return 0
+}

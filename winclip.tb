@@ -1,0 +1,11 @@
+// winclip.tb — 对 winclip 插件（首选）/ 纯 extern（备选）的薄封装
+// 见 docs/设计文档.md §4、附录 A
+//
+// M0：占位。M1 提供 winclip.dll 后，这里做 plugin_load(`winclip`) 探测，
+// 不可用时切到 extern 分支或降级（仅监视、无热键）。
+
+// 探测插件是否可用；M0 恒为 false。
+function available() :
+{
+    return false
+}

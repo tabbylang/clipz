@@ -1,0 +1,44 @@
+V,1
+0,7
+1,6
+2,function init(root) :
+3,function
+3,init
+5,(
+3,root
+5,)
+5,:
+0,8
+1,1
+2,{
+5,{
+0,9
+1,2
+2,return 0
+3,return
+6,0
+0,10
+1,1
+2,}
+5,}
+0,12
+1,5
+2,function close() :
+3,function
+3,close
+5,(
+5,)
+5,:
+0,13
+1,1
+2,{
+5,{
+0,14
+1,2
+2,return 0
+3,return
+6,0
+0,15
+1,1
+2,}
+5,}

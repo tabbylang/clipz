@@ -1,0 +1,15 @@
+name=clipz
+package=com.tabby
+appid=
+version=0.1
+author=
+icon=
+main=main
+mod=main
+mod=config
+mod=store
+mod=watcher
+mod=hotkey
+mod=panel
+mod=winclip
+dep=gui

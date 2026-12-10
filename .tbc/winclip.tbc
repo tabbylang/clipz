@@ -1,0 +1,22 @@
+V,1
+0,8
+1,5
+2,function available() :
+3,function
+3,available
+5,(
+5,)
+5,:
+0,9
+1,1
+2,{
+5,{
+0,10
+1,2
+2,return false
+3,return
+3,false
+0,11
+1,1
+2,}
+5,}
