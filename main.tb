@@ -17,6 +17,13 @@ if (store.init(``) == 0) {
     print(`clipz: 存储初始化失败（无法打开 data/clipz.db）`)
 }
 
+// 初始化 GUI 子系统：gui.post 要求 GUI 已初始化，而 GUI 只在「首次创建窗口」时才初始化。
+// 面板初始隐藏（启动时不建面板窗口），若不先初始化，热键任务的 gui.post(show_panel)
+// 会因「gui is not initialised yet」静默失败、面板永不显示。故建一个一次性窗口随即销毁，
+// 使 GUI 完成初始化；此后即使窗口数为 0，gui.post / gui.update 仍然有效。
+var int init_w = gui.window(`ClipZ`, 1, 1)
+gui.destroy(init_w)
+
 // 新记录到达时通知面板刷新（gui.post 排到主线程执行，见 §3.2）
 watcher.set_record_handler(`panel.refresh_list`)
 

@@ -50,7 +50,33 @@ V,1
 1,1
 2,}
 5,}
-0,21
+0,24
+1,14
+2,var int init_w = gui.window(`ClipZ`, 1, 1)
+3,var
+3,int
+3,init_w
+5,=
+3,gui
+5,.
+3,window
+5,(
+7,ClipZ
+5,,
+6,1
+5,,
+6,1
+5,)
+0,25
+1,6
+2,gui.destroy(init_w)
+3,gui
+5,.
+3,destroy
+5,(
+3,init_w
+5,)
+0,28
 1,6
 2,watcher.set_record_handler(`panel.refresh_list`)
 3,watcher
@@ -59,7 +85,7 @@ V,1
 5,(
 7,panel.refresh_list
 5,)
-0,24
+0,31
 1,6
 2,hotkey.set_show_handler(`panel.show_panel`)
 3,hotkey
@@ -68,7 +94,7 @@ V,1
 5,(
 7,panel.show_panel
 5,)
-0,29
+0,36
 1,6
 2,emit watcher.run()
 3,emit
@@ -77,7 +103,7 @@ V,1
 3,run
 5,(
 5,)
-0,30
+0,37
 1,6
 2,emit hotkey.run()
 3,emit
@@ -86,7 +112,7 @@ V,1
 3,run
 5,(
 5,)
-0,34
+0,41
 1,10
 2,while (!panel.quit_requested()) {
 3,while
@@ -99,7 +125,7 @@ V,1
 5,)
 5,)
 5,{
-0,35
+0,42
 1,6
 2,gui.update(100)
 3,gui
@@ -108,11 +134,11 @@ V,1
 5,(
 6,100
 5,)
-0,36
+0,43
 1,1
 2,}
 5,}
-0,39
+0,46
 1,5
 2,hotkey.shutdown()
 3,hotkey
@@ -120,7 +146,7 @@ V,1
 3,shutdown
 5,(
 5,)
-0,40
+0,47
 1,5
 2,watcher.stop()
 3,watcher
@@ -128,7 +154,7 @@ V,1
 3,stop
 5,(
 5,)
-0,41
+0,48
 1,5
 2,store.close()
 3,store

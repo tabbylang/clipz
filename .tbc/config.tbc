@@ -31,14 +31,14 @@ V,1
 5,{
 0,13
 1,8
-2,dict_set(DEFAULTS, `hotkey`,           `win+c`)
+2,dict_set(DEFAULTS, `hotkey`,           `ctrl+shift+c`)
 3,dict_set
 5,(
 3,DEFAULTS
 5,,
 7,hotkey
 5,,
-7,win+c
+7,ctrl+shift+c
 5,)
 0,14
 1,8

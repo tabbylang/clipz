@@ -49,8 +49,8 @@ function pretty(combo) :
 }
 
 // 状态条展示文本（§12）：
-//   主热键生效   → `Win+C`
-//   回退生效     → `Ctrl+Alt+V（Win+C 被系统占用）`
+//   主热键生效   → `Ctrl+Shift+C`
+//   回退生效     → `Ctrl+Alt+V（Ctrl+Shift+C 被占用）`
 //   全部失败     → `(无可用热键)`
 function display_text() :
 {
@@ -61,7 +61,7 @@ function display_text() :
     if (_active_combo == primary) {
         return pretty(_active_combo)
     }
-    return pretty(_active_combo) + `（` + pretty(primary) + ` 被系统占用）`
+    return pretty(_active_combo) + `（` + pretty(primary) + ` 被占用）`
 }
 
 // 实际生效的热键组合串（`` = 尚未注册 / 全部失败）

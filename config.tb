@@ -10,7 +10,7 @@ var dict DEFAULTS = dict_new()
 
 function init_defaults() :
 {
-    dict_set(DEFAULTS, `hotkey`,           `win+c`)
+    dict_set(DEFAULTS, `hotkey`,           `ctrl+shift+c`)
     dict_set(DEFAULTS, `hotkey_fallback`,  `ctrl+alt+v`)
     dict_set(DEFAULTS, `poll_ms`,          300)
     dict_set(DEFAULTS, `max_items`,        2000)
