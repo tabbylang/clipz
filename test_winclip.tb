@@ -1,70 +1,93 @@
 // test_winclip.tb — M1 验收测试
-// 验证 winclip 插件功能：读/写剪贴板（含中文）、获取窗口标题
+// 验证 winclip 插件功能：读/写剪贴板（含中文）、获取窗口标题、热键注册
 
-plugin_load(`winclip`)
+use winclip
 
-print(`=== winclip 插件测试 ===`)
+print(`=== winclip M1 验收测试 ===`)
 print(``)
 
 // 1. 检查插件是否加载成功
 print(`1. 插件加载状态:`)
-var int seq = winclip_clip_seq()
-print(`   clip_seq() = ${seq}`)
-print(``)
-
-// 2. 读取当前剪贴板内容
-print(`2. 读取剪贴板:`)
-var string text = winclip_clip_read()
-if (text == ``) {
-    print(`   (剪贴板为空或无文本)`)
+if (winclip.available()) {
+    print(`   插件已加载 ✓`)
 } else {
-    print(`   内容: ${text}`)
+    print(`   插件未加载 ✗`)
 }
 print(``)
 
-// 3. 获取窗口信息
-print(`3. 窗口信息:`)
-var string title = winclip_owner_title()
-var string proc = winclip_owner_proc()
+// 2. 获取剪贴板序列号
+print(`2. 剪贴板序列号:`)
+var int seq = winclip.clip_seq()
+print(`   clip_seq() = ${seq}`)
+print(``)
+
+// 3. 读取当前剪贴板内容
+print(`3. 读取剪贴板:`)
+var string text = winclip.clip_read()
+if (text == ``) {
+    print(`   (剪贴板为空或无文本)`)
+} else {
+    var int len = str_len(text)
+    if (len > 50) {
+        print(`   内容: ${str_sub(text, 0, 50)}... (${len} 字节)`)
+    } else {
+        print(`   内容: ${text}`)
+    }
+}
+print(``)
+
+// 4. 获取窗口信息
+print(`4. 窗口信息:`)
+var string title = winclip.owner_title()
+var string proc = winclip.owner_proc()
 print(`   窗口标题: ${title}`)
 print(`   进程名: ${proc}`)
 print(``)
 
-// 4. 写入测试（含中文）
-print(`4. 写入剪贴板测试:`)
+// 5. 写入测试（含中文和 emoji）
+print(`5. 写入剪贴板测试:`)
 var string test_text = `ClipZ 测试文本 🎉 你好世界`
-var int ok = winclip_clip_write(test_text)
+var int ok = winclip.clip_write(test_text)
 print(`   写入: ${test_text}`)
 if (ok == 1) {
-    print(`   结果: 成功`)
+    print(`   结果: 成功 ✓`)
 } else {
-    print(`   结果: 失败`)
+    print(`   结果: 失败 (错误码 ${ok})`)
 }
 print(``)
 
-// 5. 读回验证
-print(`5. 读回验证:`)
-var string readback = winclip_clip_read()
+// 6. 读回验证
+print(`6. 读回验证:`)
+var string readback = winclip.clip_read()
 print(`   读回: ${readback}`)
 if (readback == test_text) {
-    print(`   匹配: 是`)
+    print(`   匹配: 是 ✓`)
 } else {
-    print(`   匹配: 否`)
+    print(`   匹配: 否 ✗`)
 }
 print(``)
 
-// 6. 热键测试（注册 Ctrl+Alt+V）
-print(`6. 热键注册测试:`)
-var int MOD_CONTROL = 2
-var int MOD_ALT = 1
-var int hotkey_ok = winclip_hotkey_register(MOD_CONTROL | MOD_ALT, 0x56)
+// 7. 热键测试（使用字符串 API）
+print(`7. 热键注册测试 (字符串 API):`)
+var int hotkey_ok = winclip.hotkey_register_str(`ctrl+alt+v`)
 if (hotkey_ok == 1) {
-    print(`   注册 Ctrl+Alt+V: 成功`)
-    winclip_hotkey_unregister()
+    print(`   注册 Ctrl+Alt+V: 成功 ✓`)
+    winclip.hotkey_unregister()
     print(`   已注销`)
 } else {
     print(`   注册 Ctrl+Alt+V: 失败（可能被占用）`)
 }
 print(``)
 
-print(`=== 测试完成 ===`)
+// 8. 尝试注册 Win+C（预期可能失败）
+print(`8. Win+C 热键测试:`)
+var int win_c_ok = winclip.hotkey_register_str(`win+c`)
+if (win_c_ok == 1) {
+    print(`   注册 Win+C: 成功 ✓`)
+    winclip.hotkey_unregister()
+} else {
+    print(`   注册 Win+C: 失败（被系统占用，符合预期）`)
+}
+print(``)
+
+print(`=== M1 测试完成 ===`)
