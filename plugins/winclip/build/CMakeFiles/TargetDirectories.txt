@@ -1,0 +1,3 @@
+D:/GitHub/Tabby-Projects/clipz/plugins/winclip/build/CMakeFiles/winclip.dir
+D:/GitHub/Tabby-Projects/clipz/plugins/winclip/build/CMakeFiles/ALL_BUILD.dir
+D:/GitHub/Tabby-Projects/clipz/plugins/winclip/build/CMakeFiles/ZERO_CHECK.dir

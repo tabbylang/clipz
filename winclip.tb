@@ -1,11 +1,107 @@
-// winclip.tb — 对 winclip 插件（首选）/ 纯 extern（备选）的薄封装
-// 见 docs/设计文档.md §4、附录 A
+// winclip.tb — 对 winclip 插件的薄封装
+// 见 docs/设计文档.md §4
 //
-// M0：占位。M1 提供 winclip.dll 后，这里做 plugin_load(`winclip`) 探测，
-// 不可用时切到 extern 分支或降级（仅监视、无热键）。
+// M1：使用原生插件 winclip.dll（从 ./plugins/ 加载）
+// 插件不可用时降级（仅监视、无热键）
 
-// 探测插件是否可用；M0 恒为 false。
+// ---------------------------------------------------------------------------
+// 插件加载
+// ---------------------------------------------------------------------------
+
+var int _loaded = plugin_load(`winclip`)
+
+// 探测插件是否可用
 function available() :
 {
-    return false
+    return _loaded
+}
+
+// ---------------------------------------------------------------------------
+// 剪贴板操作（委托给插件）
+// ---------------------------------------------------------------------------
+
+// 获取剪贴板序列号（用于检测变化）
+function clip_seq() :
+{
+    if _loaded:
+        return winclip_clip_seq()
+    return 0
+}
+
+// 读取剪贴板文本（UTF-8）
+function clip_read() :
+{
+    if _loaded:
+        return winclip_clip_read()
+    return ""
+}
+
+// 写入文本到剪贴板
+function clip_write(text) :
+{
+    if _loaded:
+        return winclip_clip_write(text)
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// 窗口信息
+// ---------------------------------------------------------------------------
+
+// 获取剪贴板来源窗口标题
+function owner_title() :
+{
+    if _loaded:
+        return winclip_owner_title()
+    return ""
+}
+
+// 获取来源窗口进程名
+function owner_proc() :
+{
+    if _loaded:
+        return winclip_owner_proc()
+    return ""
+}
+
+// ---------------------------------------------------------------------------
+// 全局热键
+// ---------------------------------------------------------------------------
+
+// MOD 常量（与 Win32 一致）
+const MOD_ALT     = 1
+const MOD_CONTROL = 2
+const MOD_SHIFT   = 4
+const MOD_WIN     = 8
+const MOD_NOREPEAT = 0x4000
+
+// 注册全局热键
+// mods: MOD_WIN, MOD_CONTROL|MOD_ALT 等组合
+// vk: 虚拟键码，如 'C'=0x43, 'V'=0x56
+// 返回: 1=成功, 0=失败（如 Win+C 被系统占用）
+function hotkey_register(mods, vk) :
+{
+    if _loaded:
+        return winclip_hotkey_register(mods, vk)
+    return 0
+}
+
+// 注销热键
+function hotkey_unregister() :
+{
+    if _loaded:
+        return winclip_hotkey_unregister()
+    return 1
+}
+
+// 等待热键命中（阻塞区，释放解释器锁）
+// ms: 最大等待毫秒数
+// 返回: 1=命中, 0=超时, -1=退出信号
+function hotkey_wait(ms) :
+{
+    if _loaded:
+        return winclip_hotkey_wait(ms)
+    // 降级：无热键，直接睡眠后返回超时
+    sleep(ms)
+    return 0
 }

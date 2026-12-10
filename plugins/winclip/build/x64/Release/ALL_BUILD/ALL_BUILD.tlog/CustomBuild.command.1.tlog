@@ -1,0 +1,10 @@
+^D:\GITHUB\TABBY-PROJECTS\CLIPZ\PLUGINS\WINCLIP\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SD:/GitHub/Tabby-Projects/clipz/plugins/winclip -BD:/GitHub/Tabby-Projects/clipz/plugins/winclip/build --check-stamp-file D:/GitHub/Tabby-Projects/clipz/plugins/winclip/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

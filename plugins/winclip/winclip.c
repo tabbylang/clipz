@@ -1,0 +1,498 @@
+// winclip.c — Tabby native plugin for Windows clipboard & hotkey operations.
+//
+// Provides:
+//   winclip_clip_seq()           -> int   (GetClipboardSequenceNumber)
+//   winclip_clip_read()          -> string (CF_UNICODETEXT as UTF-8)
+//   winclip_clip_write(s)        -> int   (write UTF-8 string to clipboard)
+//   winclip_owner_title()        -> string (clipboard owner window title)
+//   winclip_owner_proc()         -> string (owner process executable name)
+//   winclip_hotkey_register(m,v) -> int   (RegisterHotKey, 1=ok 0=fail)
+//   winclip_hotkey_unregister()  -> int   (UnregisterHotKey)
+//   winclip_hotkey_wait(ms)      -> int   (1=hit, 0=timeout, -1=exit)
+//
+// Build: cmake -B build; cmake --build build --config Release
+// Output: winclip.dll -> copy to <project>/plugins/
+
+#include "tabby_plugin.h"
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <psapi.h>
+#endif
+
+static const TabbyHostApi* H = NULL;
+
+// Forward declaration
+static char* get_window_title_utf8(HWND hwnd);
+
+// ---------------------------------------------------------------------------
+// Hidden message window for clipboard ownership
+// ---------------------------------------------------------------------------
+#ifdef _WIN32
+static HWND g_clipWnd = NULL;
+static const wchar_t* CLIP_WND_CLASS = L"TabbyWinClipHidden";
+
+static LRESULT CALLBACK ClipWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+static HWND ensure_clip_window(void)
+{
+    if (g_clipWnd) return g_clipWnd;
+    
+    HINSTANCE hInst = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = ClipWndProc;
+    wc.hInstance = hInst;
+    wc.lpszClassName = CLIP_WND_CLASS;
+    
+    if (!RegisterClassW(&wc)) {
+        // Class might already exist
+        DWORD err = GetLastError();
+        if (err != ERROR_CLASS_ALREADY_EXISTS) {
+            return NULL;
+        }
+    }
+    
+    // Create message-only window (HWND_MESSAGE parent)
+    g_clipWnd = CreateWindowExW(0, CLIP_WND_CLASS, L"TabbyWinClip", 0,
+                                 0, 0, 0, 0, HWND_MESSAGE, NULL, hInst, NULL);
+    return g_clipWnd;
+}
+#endif
+
+// ---------------------------------------------------------------------------
+// Clipboard operations
+// ---------------------------------------------------------------------------
+
+// winclip_clip_seq() -> int
+// Returns GetClipboardSequenceNumber(); 0 if unavailable.
+static void winclip_clip_seq(TbCtx* ctx)
+{
+#ifdef _WIN32
+    DWORD seq = GetClipboardSequenceNumber();
+    H->ret_int(ctx, (long long)seq);
+#else
+    H->ret_int(ctx, 0);
+#endif
+}
+
+// Helper: open clipboard with retry (other apps may hold it briefly)
+// Returns: 0=success, negative=error (GetLastError)
+static int open_clipboard_retry(HWND hwnd)
+{
+    DWORD lastErr = 0;
+    // Try up to 100 times with 30ms delay = 3 seconds total
+    for (int i = 0; i < 100; i++) {
+        if (OpenClipboard(hwnd)) {
+            return 0;
+        }
+        lastErr = GetLastError();
+        Sleep(30);
+    }
+    return -(int)lastErr;  // Return negative error code
+}
+
+// winclip_clip_debug() -> dict with clipboard state info
+static void winclip_clip_debug(TbCtx* ctx)
+{
+#ifdef _WIN32
+    TbColl* d = H->dict_new(ctx);
+    
+    // Check which window has clipboard open
+    HWND openWnd = GetOpenClipboardWindow();
+    H->dict_set_int(ctx, d, "open_wnd", (long long)(intptr_t)openWnd);
+    
+    // Get window title if any
+    if (openWnd) {
+        char* title = get_window_title_utf8(openWnd);
+        if (title) {
+            H->dict_set_string(ctx, d, "open_wnd_title", 14, title, strlen(title));
+            free(title);
+        } else {
+            H->dict_set_string(ctx, d, "open_wnd_title", 14, "", 0);
+        }
+    } else {
+        H->dict_set_string(ctx, d, "open_wnd_title", 14, "", 0);
+    }
+    
+    // Try to open clipboard
+    BOOL canOpen = OpenClipboard(NULL);
+    H->dict_set_int(ctx, d, "can_open", canOpen ? 1 : 0);
+    if (canOpen) {
+        CloseClipboard();
+    }
+    H->dict_set_int(ctx, d, "last_error", (long long)GetLastError());
+    
+    H->ret_coll(ctx, d);
+#else
+    H->ret_null(ctx);
+#endif
+}
+
+// winclip_clip_read() -> string
+// Reads CF_UNICODETEXT from clipboard, converts UTF-16 to UTF-8.
+// Returns "" if no text or failure.
+static void winclip_clip_read(TbCtx* ctx)
+{
+#ifdef _WIN32
+    HWND hwnd = ensure_clip_window();
+    int openErr = open_clipboard_retry(hwnd);
+    if (openErr != 0) {
+        // Return empty string on failure (could also return error code)
+        H->ret_string(ctx, "", 0);
+        return;
+    }
+
+    HANDLE hData = GetClipboardData(CF_UNICODETEXT);
+    if (!hData) {
+        CloseClipboard();
+        H->ret_string(ctx, "", 0);
+        return;
+    }
+
+    wchar_t* pWide = (wchar_t*)GlobalLock(hData);
+    if (!pWide) {
+        CloseClipboard();
+        H->ret_string(ctx, "", 0);
+        return;
+    }
+
+    // Get UTF-16 length
+    int wlen = lstrlenW(pWide);
+    
+    // Convert to UTF-8
+    int utf8len = WideCharToMultiByte(CP_UTF8, 0, pWide, wlen, NULL, 0, NULL, NULL);
+    if (utf8len <= 0) {
+        GlobalUnlock(hData);
+        CloseClipboard();
+        H->ret_string(ctx, "", 0);
+        return;
+    }
+
+    char* utf8buf = (char*)H->alloc(utf8len + 1);
+    WideCharToMultiByte(CP_UTF8, 0, pWide, wlen, utf8buf, utf8len, NULL, NULL);
+    utf8buf[utf8len] = '\0';
+
+    H->ret_string(ctx, utf8buf, utf8len);
+    H->free_(utf8buf);
+
+    GlobalUnlock(hData);
+    CloseClipboard();
+#else
+    H->ret_string(ctx, "", 0);
+#endif
+}
+
+// winclip_clip_write(s) -> int
+// Writes UTF-8 string to clipboard as CF_UNICODETEXT.
+// Returns: 1=success, negative=error code (for debugging)
+static void winclip_clip_write(TbCtx* ctx)
+{
+#ifdef _WIN32
+    int len = 0;
+    const char* utf8 = H->arg_string(ctx, 0, &len);
+    if (!utf8) {
+        H->ret_int(ctx, -1);  // arg_string failed
+        return;
+    }
+    if (len < 0) {
+        H->ret_int(ctx, -2);  // invalid length
+        return;
+    }
+
+    // Convert UTF-8 to UTF-16
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8, len, NULL, 0);
+    if (wlen <= 0) {
+        H->ret_int(ctx, -3);  // MultiByteToWideChar probe failed
+        return;
+    }
+
+    wchar_t* wbuf = (wchar_t*)H->alloc((wlen + 1) * sizeof(wchar_t));
+    if (!wbuf) {
+        H->ret_int(ctx, -4);  // alloc failed
+        return;
+    }
+    MultiByteToWideChar(CP_UTF8, 0, utf8, len, wbuf, wlen);
+    wbuf[wlen] = L'\0';
+
+    // Write to clipboard - try NULL first, then hidden window
+    int openErr = open_clipboard_retry(NULL);
+    if (openErr != 0) {
+        HWND hwnd = ensure_clip_window();
+        if (hwnd) {
+            openErr = open_clipboard_retry(hwnd);
+        }
+    }
+    if (openErr != 0) {
+        H->free_(wbuf);
+        H->ret_int(ctx, openErr);  // Return actual Win32 error code (negative)
+        return;
+    }
+
+    EmptyClipboard();
+
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, (wlen + 1) * sizeof(wchar_t));
+    if (!hMem) {
+        CloseClipboard();
+        H->free_(wbuf);
+        H->ret_int(ctx, -6);  // GlobalAlloc failed
+        return;
+    }
+
+    wchar_t* pMem = (wchar_t*)GlobalLock(hMem);
+    if (!pMem) {
+        GlobalFree(hMem);
+        CloseClipboard();
+        H->free_(wbuf);
+        H->ret_int(ctx, -7);  // GlobalLock failed
+        return;
+    }
+
+    memcpy(pMem, wbuf, (wlen + 1) * sizeof(wchar_t));
+    GlobalUnlock(hMem);
+    H->free_(wbuf);
+
+    if (!SetClipboardData(CF_UNICODETEXT, hMem)) {
+        GlobalFree(hMem);
+        CloseClipboard();
+        H->ret_int(ctx, -8);  // SetClipboardData failed
+        return;
+    }
+
+    // Ownership transferred to system; do NOT GlobalFree
+    CloseClipboard();
+    H->ret_int(ctx, 1);
+#else
+    H->ret_int(ctx, 0);
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Window information
+// ---------------------------------------------------------------------------
+
+// Helper: get window title as UTF-8
+static char* get_window_title_utf8(HWND hwnd)
+{
+    if (!hwnd) return NULL;
+    
+    int wlen = GetWindowTextLengthW(hwnd);
+    if (wlen <= 0) return NULL;
+    
+    wchar_t* wbuf = (wchar_t*)malloc((wlen + 1) * sizeof(wchar_t));
+    if (!wbuf) return NULL;
+    
+    GetWindowTextW(hwnd, wbuf, wlen + 1);
+    
+    int utf8len = WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, NULL, 0, NULL, NULL);
+    char* utf8buf = (char*)malloc(utf8len);
+    WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, utf8buf, utf8len, NULL, NULL);
+    
+    free(wbuf);
+    return utf8buf;  // Caller must free
+}
+
+// winclip_owner_title() -> string
+// Returns clipboard owner window title, or foreground window title as fallback.
+static void winclip_owner_title(TbCtx* ctx)
+{
+#ifdef _WIN32
+    HWND hwnd = GetClipboardOwner();
+    if (!hwnd) {
+        hwnd = GetForegroundWindow();
+    }
+    
+    char* title = get_window_title_utf8(hwnd);
+    if (title) {
+        int len = strlen(title);
+        H->ret_string(ctx, title, len);
+        free(title);
+    } else {
+        H->ret_string(ctx, "", 0);
+    }
+#else
+    H->ret_string(ctx, "", 0);
+#endif
+}
+
+// winclip_owner_proc() -> string
+// Returns process executable name of clipboard owner window.
+static void winclip_owner_proc(TbCtx* ctx)
+{
+#ifdef _WIN32
+    HWND hwnd = GetClipboardOwner();
+    if (!hwnd) {
+        hwnd = GetForegroundWindow();
+    }
+    
+    if (!hwnd) {
+        H->ret_string(ctx, "", 0);
+        return;
+    }
+    
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (!pid) {
+        H->ret_string(ctx, "", 0);
+        return;
+    }
+    
+    HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hProc) {
+        H->ret_string(ctx, "", 0);
+        return;
+    }
+    
+    wchar_t path[MAX_PATH] = {0};
+    DWORD size = MAX_PATH;
+    if (!QueryFullProcessImageNameW(hProc, 0, path, &size)) {
+        CloseHandle(hProc);
+        H->ret_string(ctx, "", 0);
+        return;
+    }
+    CloseHandle(hProc);
+    
+    // Extract filename from full path
+    wchar_t* fname = wcsrchr(path, L'\\');
+    if (fname) fname++; else fname = path;
+    
+    // Convert to UTF-8
+    int utf8len = WideCharToMultiByte(CP_UTF8, 0, fname, -1, NULL, 0, NULL, NULL);
+    char* utf8buf = (char*)H->alloc(utf8len);
+    WideCharToMultiByte(CP_UTF8, 0, fname, -1, utf8buf, utf8len, NULL, NULL);
+    
+    H->ret_string(ctx, utf8buf, utf8len - 1);  // Exclude null terminator
+    H->free_(utf8buf);
+#else
+    H->ret_string(ctx, "", 0);
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Global hotkey operations
+// ---------------------------------------------------------------------------
+
+#define HOTKEY_ID 1
+static BOOL hotkey_registered = FALSE;
+
+// winclip_hotkey_register(mods, vk) -> int
+// Registers global hotkey on current thread. Returns 1 on success, 0 on failure.
+static void winclip_hotkey_register(TbCtx* ctx)
+{
+#ifdef _WIN32
+    long long mods = 0, vk = 0;
+    if (!H->arg_int(ctx, 0, &mods) || !H->arg_int(ctx, 1, &vk)) {
+        H->ret_int(ctx, 0);
+        return;
+    }
+    
+    // MOD_NOREPEAT prevents repeated notifications while key is held
+    UINT fsModifiers = (UINT)mods | MOD_NOREPEAT;
+    
+    if (RegisterHotKey(NULL, HOTKEY_ID, fsModifiers, (UINT)vk)) {
+        hotkey_registered = TRUE;
+        H->ret_int(ctx, 1);
+    } else {
+        hotkey_registered = FALSE;
+        H->ret_int(ctx, 0);
+    }
+#else
+    H->ret_int(ctx, 0);
+#endif
+}
+
+// winclip_hotkey_unregister() -> int
+// Unregisters the hotkey. Returns 1.
+static void winclip_hotkey_unregister(TbCtx* ctx)
+{
+#ifdef _WIN32
+    if (hotkey_registered) {
+        UnregisterHotKey(NULL, HOTKEY_ID);
+        hotkey_registered = FALSE;
+    }
+#endif
+    H->ret_int(ctx, 1);
+}
+
+// winclip_hotkey_wait(ms) -> int
+// Pumps messages for up to ms milliseconds in a blocking region.
+// Returns: 1 = hotkey hit, 0 = timeout, -1 = exit signal
+static void winclip_hotkey_wait(TbCtx* ctx)
+{
+#ifdef _WIN32
+    long long ms = 50;
+    H->arg_int(ctx, 0, &ms);
+    if (ms < 0) ms = 0;
+    if (ms > 10000) ms = 10000;  // Cap at 10 seconds
+    
+    // Enter blocking region (releases interpreter lock)
+    int wait_ms = H->blocking_begin(ctx, (int)ms);
+    
+    int result = 0;
+    DWORD deadline = GetTickCount() + (DWORD)wait_ms;
+    
+    MSG msg;
+    while (TRUE) {
+        DWORD remaining = deadline - GetTickCount();
+        if ((int)remaining <= 0) break;
+        
+        // Wait for message or timeout
+        DWORD waitResult = MsgWaitForMultipleObjects(
+            0, NULL, FALSE, remaining, QS_ALLINPUT);
+        
+        if (waitResult == WAIT_TIMEOUT) {
+            break;
+        }
+        
+        // Process all pending messages
+        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_HOTKEY && msg.wParam == HOTKEY_ID) {
+                result = 1;
+                goto done;
+            }
+            if (msg.message == WM_QUIT) {
+                result = -1;
+                goto done;
+            }
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+    }
+    
+done:
+    H->blocking_end(ctx);
+    H->ret_int(ctx, result);
+#else
+    H->ret_int(ctx, 0);
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Plugin descriptor
+// ---------------------------------------------------------------------------
+
+#define WINCLIP_ENTRIES(X)                    \
+    X(winclip_clip_seq,          0, winclip_clip_seq)          \
+    X(winclip_clip_read,         0, winclip_clip_read)         \
+    X(winclip_clip_write,        1, winclip_clip_write)        \
+    X(winclip_clip_debug,        0, winclip_clip_debug)        \
+    X(winclip_owner_title,       0, winclip_owner_title)       \
+    X(winclip_owner_proc,        0, winclip_owner_proc)        \
+    X(winclip_hotkey_register,   2, winclip_hotkey_register)   \
+    X(winclip_hotkey_unregister, 0, winclip_hotkey_unregister) \
+    X(winclip_hotkey_wait,       1, winclip_hotkey_wait)
+
+// "" capability: pure Win32 API, no sandbox gating needed
+TABBY_PLUGIN_DEFINE("winclip", "", WINCLIP_ENTRIES);
+
+TABBY_EXPORT const TabbyPluginDesc* tabby_plugin_init(const TabbyHostApi* host)
+{
+    if (!host || host->abi_version != TABBY_PLUGIN_ABI) return NULL;
+    H = host;
+    return TABBY_PLUGIN_DESC;
+}

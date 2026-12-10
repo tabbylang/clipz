@@ -1,0 +1,10 @@
+^D:\GITHUB\TABBY-PROJECTS\CLIPZ\PLUGINS\WINCLIP\BUILD\CMAKEFILES\1E3E40C4C4C30AFF7D66129951751D9F\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SD:/GitHub/Tabby-Projects/clipz/plugins/winclip -BD:/GitHub/Tabby-Projects/clipz/plugins/winclip/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file D:/GitHub/Tabby-Projects/clipz/plugins/winclip/build/winclip.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
