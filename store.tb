@@ -1,15 +1,373 @@
 // store.tb — SQLite 存储层
 // 见 docs/设计文档.md §5
 //
-// M0：占位。M2 实现 init/record/search/recent/delete/clear/get_content/close，
-// 届时会 plugin_load(`sqlite`) 并建表 + FTS5 触发器。
+// M2：init/record/search/recent/delete/clear/get_content/close
+//     + schema（clips 主表 + clips_fts FTS5 外部内容表 + 同步触发器）
+//     + 连续去重、单条长度截断、容量滚动淘汰。
+//
+// 写操作（record/delete/clear）由模块内一把 mutex 串行化；读操作不加锁
+// （sqlite 插件以 serialized + FULLMUTEX 打开，单连接跨任务读安全）。
 
-function init(root) :
+use config
+
+// sqlite 是原生插件，调用其内置前必须在本模块声明加载（plugins.md「每个模块各自声明」）
+plugin_load(`sqlite`)
+
+// ---------------------------------------------------------------------------
+// 模块级状态
+// ---------------------------------------------------------------------------
+
+var int    _db        = 0        // sqlite 连接句柄（0 = 未打开）
+var int    _mtx       = 0        // 写序列化锁（0 = 未创建）
+var string _root      = ``       // 解析出的程序根目录
+var int    _max_items = 2000     // 历史条数上限
+var int    _max_bytes = 262144   // 单条内容字节上限（默认 256 KB）
+var bool   _move_top  = false    // 命中历史旧条时是否上移置顶
+
+// ---------------------------------------------------------------------------
+// 内部工具
+// ---------------------------------------------------------------------------
+
+// 内容指纹（SHA-256，NUL 安全）
+function hash_content(content) :
 {
-    return 0
+    return sha256_bytes(str_to_bytes(content))
 }
 
+// 按字节上限截断，保证不切开 UTF-8 码点（str_sub 按码点，二分找最大可容纳码点数）
+function _truncate(content, max_bytes) :
+{
+    if (max_bytes <= 0) {
+        return content
+    }
+    if (str_byte_len(content) <= max_bytes) {
+        return content
+    }
+    var int lo = 0
+    var int hi = str_len(content)
+    while (lo < hi) {
+        var int mid = (lo + hi + 1) / 2
+        if (str_byte_len(str_sub(content, 0, mid)) <= max_bytes) {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
+    }
+    return str_sub(content, 0, lo)
+}
+
+// 建表 + FTS5 + 同步触发器（幂等，多语句脚本一次执行）
+function _create_schema() :
+{
+    sqlite_exec(_db, ```CREATE TABLE IF NOT EXISTS clips(
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  content   TEXT NOT NULL,
+  win_title TEXT DEFAULT '',
+  win_proc  TEXT DEFAULT '',
+  created   INTEGER NOT NULL,
+  hash      TEXT NOT NULL
+)```)
+    sqlite_exec(_db, `CREATE INDEX IF NOT EXISTS idx_clips_created ON clips(created DESC)`)
+    sqlite_exec(_db, `CREATE INDEX IF NOT EXISTS idx_clips_hash ON clips(hash)`)
+
+    // FTS5 外部内容表：内容存于 clips，索引只保存分词
+    sqlite_exec(_db, ```CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(
+  content, win_title, content='clips', content_rowid='id'
+)```)
+
+    // 触发器保持 FTS 与主表同步（INSERT / DELETE / UPDATE）
+    sqlite_exec(_db, ```CREATE TRIGGER IF NOT EXISTS clips_fts_ai AFTER INSERT ON clips BEGIN
+  INSERT INTO clips_fts(rowid, content, win_title) VALUES (new.id, new.content, new.win_title);
+END```)
+    sqlite_exec(_db, ```CREATE TRIGGER IF NOT EXISTS clips_fts_ad AFTER DELETE ON clips BEGIN
+  INSERT INTO clips_fts(clips_fts, rowid, content, win_title) VALUES('delete', old.id, old.content, old.win_title);
+END```)
+    sqlite_exec(_db, ```CREATE TRIGGER IF NOT EXISTS clips_fts_au AFTER UPDATE ON clips BEGIN
+  INSERT INTO clips_fts(clips_fts, rowid, content, win_title) VALUES('delete', old.id, old.content, old.win_title);
+  INSERT INTO clips_fts(rowid, content, win_title) VALUES (new.id, new.content, new.win_title);
+END```)
+    return 1
+}
+
+// 容量滚动淘汰：超过 _max_items 时删除最旧的若干条（调用方已持锁）
+function _enforce_capacity() :
+{
+    if (_max_items <= 0) {
+        return 0
+    }
+    var any rows = sqlite_query(_db, `SELECT COUNT(*) AS n FROM clips`)
+    if (type_of(rows) == `notfound`) {
+        return 0
+    }
+    if (list_size(rows) == 0) {
+        return 0
+    }
+    var dict r0 = list_get(rows, 0)
+    var int n = dict_get(r0, `n`)
+    if (n <= _max_items) {
+        return 0
+    }
+    var int excess = n - _max_items
+    var list p = list_new()
+    list_push(p, excess)
+    sqlite_exec(_db, `DELETE FROM clips WHERE id IN (SELECT id FROM clips ORDER BY created ASC, id ASC LIMIT ?)`, p)
+    return excess
+}
+
+// ---------------------------------------------------------------------------
+// 生命周期
+// ---------------------------------------------------------------------------
+
+// 解析路径、建目录、打开 DB、建表。
+// root 为空时回退到 config 的 home，再回退到当前工作目录。
+// 成功返回 1，失败返回 0。
+function init(root) :
+{
+    // 读取上限配置
+    _max_items = config.get(`max_items`)
+    var int kb = config.get(`max_content_kb`)
+    _max_bytes = kb * 1024
+    _move_top  = config.get(`dedup_move_top`)
+
+    // 解析根目录
+    var string base = root
+    if (str_len(base) == 0) {
+        base = config.get(`home`)
+    }
+    if (str_len(base) == 0) {
+        base = dir_current()
+    }
+    _root = base
+
+    var string datadir = base + `/data`
+    dir_create(datadir)
+
+    var string dbpath = datadir + `/clipz.db`
+    _db = sqlite_open(dbpath)
+    if (_db == 0) {
+        return 0
+    }
+    _mtx = mutex_create()
+    _create_schema()
+    return 1
+}
+
+// 关闭连接、销毁锁
 function close() :
 {
-    return 0
+    if (_db != 0) {
+        sqlite_close(_db)
+        _db = 0
+    }
+    if (_mtx != 0) {
+        mutex_destroy(_mtx)
+        _mtx = 0
+    }
+    return 1
+}
+
+// 数据库文件路径（供诊断/测试）
+function db_path() :
+{
+    return _root + `/data/clipz.db`
+}
+
+// ---------------------------------------------------------------------------
+// 写入
+// ---------------------------------------------------------------------------
+
+// 去重后入库；返回新 id 或复用的 id；空内容返回 0。
+// ts 为毫秒时间戳（调用方传 timestamp_ms()）。
+function record(content, title, proc, ts) :
+{
+    if (_db == 0) {
+        return 0
+    }
+    var string body = _truncate(content, _max_bytes)
+    if (str_len(body) == 0) {
+        return 0
+    }
+    var string h = hash_content(body)
+
+    mutex_lock(_mtx)
+
+    // 连续去重：与最近一条内容相同 → 只更新其时间戳置顶，不新增
+    var any top = sqlite_query(_db, `SELECT id, hash FROM clips ORDER BY created DESC, id DESC LIMIT 1`)
+    if (type_of(top) != `notfound` && list_size(top) > 0) {
+        var dict trow = list_get(top, 0)
+        if (dict_get(trow, `hash`) == h) {
+            var int rid = dict_get(trow, `id`)
+            var list up = list_new()
+            list_push(up, ts)
+            list_push(up, rid)
+            sqlite_exec(_db, `UPDATE clips SET created=? WHERE id=?`, up)
+            mutex_unlock(_mtx)
+            return rid
+        }
+    }
+
+    // 可选：命中更早的历史旧条时上移置顶（默认关闭）
+    if (_move_top) {
+        var any dup = sqlite_query(_db, `SELECT id FROM clips WHERE hash=? ORDER BY created DESC, id DESC LIMIT 1`, _mkparams1(h))
+        if (type_of(dup) != `notfound` && list_size(dup) > 0) {
+            var dict drow = list_get(dup, 0)
+            var int did = dict_get(drow, `id`)
+            var list up2 = list_new()
+            list_push(up2, ts)
+            list_push(up2, did)
+            sqlite_exec(_db, `UPDATE clips SET created=? WHERE id=?`, up2)
+            mutex_unlock(_mtx)
+            return did
+        }
+    }
+
+    // 新增
+    var list p = list_new()
+    list_push(p, body)
+    list_push(p, title)
+    list_push(p, proc)
+    list_push(p, ts)
+    list_push(p, h)
+    var any ins = sqlite_exec(_db, `INSERT INTO clips(content, win_title, win_proc, created, hash) VALUES(?,?,?,?,?)`, p)
+    if (type_of(ins) == `notfound`) {
+        mutex_unlock(_mtx)
+        return 0
+    }
+    var int newid = sqlite_last_insert_id(_db)
+
+    _enforce_capacity()
+
+    mutex_unlock(_mtx)
+    return newid
+}
+
+// 构造单元素参数表（内部辅助）
+function _mkparams1(v) :
+{
+    var list p = list_new()
+    list_push(p, v)
+    return p
+}
+
+// ---------------------------------------------------------------------------
+// 查询
+// ---------------------------------------------------------------------------
+
+// 无查询时按时间倒序取最近 limit 条。返回 list-of-dict。
+function recent(limit) :
+{
+    if (_db == 0) {
+        return list_new()
+    }
+    var int lim = limit
+    if (lim <= 0) {
+        lim = 50
+    }
+    var any r = sqlite_query(_db, `SELECT id, content, win_title, win_proc, created FROM clips ORDER BY created DESC, id DESC LIMIT ?`, _mkparams1(lim))
+    if (type_of(r) == `notfound`) {
+        return list_new()
+    }
+    return r
+}
+
+// 按 mode（content|window|all）子串检索；query 为空退化为 recent。
+// 中文子串用 LIKE（稳），FTS5 作为可选加速（见 §8）。返回 list-of-dict。
+function search(query, mode, limit) :
+{
+    if (_db == 0) {
+        return list_new()
+    }
+    var int lim = limit
+    if (lim <= 0) {
+        lim = 200
+    }
+    if (str_len(query) == 0) {
+        return recent(lim)
+    }
+    var string like = `%` + query + `%`
+    var list p = list_new()
+    var string sql = ``
+    if (mode == `content`) {
+        sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE content LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+        list_push(p, like)
+    } else if (mode == `window`) {
+        sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+        list_push(p, like)
+    } else {
+        sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE content LIKE ? OR win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+        list_push(p, like)
+        list_push(p, like)
+    }
+    list_push(p, lim)
+    var any r = sqlite_query(_db, sql, p)
+    if (type_of(r) == `notfound`) {
+        return list_new()
+    }
+    return r
+}
+
+// 取单条完整文本（回填用）；不存在返回空串
+function get_content(id) :
+{
+    if (_db == 0) {
+        return ``
+    }
+    var any r = sqlite_query(_db, `SELECT content FROM clips WHERE id=?`, _mkparams1(id))
+    if (type_of(r) == `notfound`) {
+        return ``
+    }
+    if (list_size(r) == 0) {
+        return ``
+    }
+    var dict row = list_get(r, 0)
+    return dict_get(row, `content`)
+}
+
+// 记录总数
+function count() :
+{
+    if (_db == 0) {
+        return 0
+    }
+    var any r = sqlite_query(_db, `SELECT COUNT(*) AS n FROM clips`)
+    if (type_of(r) == `notfound`) {
+        return 0
+    }
+    if (list_size(r) == 0) {
+        return 0
+    }
+    var dict row = list_get(r, 0)
+    return dict_get(row, `n`)
+}
+
+// ---------------------------------------------------------------------------
+// 删除 / 清空
+// ---------------------------------------------------------------------------
+
+// 删除单条（主表 + FTS 由触发器同步）。返回受影响行数。
+function delete(id) :
+{
+    if (_db == 0) {
+        return 0
+    }
+    mutex_lock(_mtx)
+    var any r = sqlite_exec(_db, `DELETE FROM clips WHERE id=?`, _mkparams1(id))
+    mutex_unlock(_mtx)
+    if (type_of(r) == `notfound`) {
+        return 0
+    }
+    return r
+}
+
+// 清空全部历史（FTS 随之 rebuild 为空）。返回 1。
+function clear() :
+{
+    if (_db == 0) {
+        return 0
+    }
+    mutex_lock(_mtx)
+    sqlite_exec(_db, `DELETE FROM clips`)
+    sqlite_exec(_db, `INSERT INTO clips_fts(clips_fts) VALUES('rebuild')`)
+    mutex_unlock(_mtx)
+    return 1
 }

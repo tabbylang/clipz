@@ -1,0 +1,160 @@
+// test_store.tb — M2 验收测试
+// 见 docs/设计文档.md §14 M2：命令行注入若干记录，验证
+// search / recent / delete / clear / 去重 / 截断 结果正确。
+
+use store
+
+// ---------------------------------------------------------------------------
+// 断言辅助
+// ---------------------------------------------------------------------------
+
+var int _pass = 0
+var int _fail = 0
+
+function check(cond, label) :
+{
+    if (cond) {
+        _pass = _pass + 1
+        print(`  [PASS] ${label}`)
+    } else {
+        _fail = _fail + 1
+        print(`  [FAIL] ${label}`)
+    }
+    return 0
+}
+
+function section(title) :
+{
+    print(``)
+    print(`== ${title} ==`)
+    return 0
+}
+
+// 取 list-of-dict 第 i 行的某列
+function cell(rows, i, key) :
+{
+    var dict row = list_get(rows, i)
+    return dict_get(row, key)
+}
+
+// ---------------------------------------------------------------------------
+// 准备：独立测试根目录，避免污染真实 data/clipz.db
+// ---------------------------------------------------------------------------
+
+print(`=== store M2 验收测试 ===`)
+
+var string root = dir_current() + `/_storetest`
+dir_create(root)
+
+section(`初始化`)
+var int ok = store.init(root)
+check(ok == 1, `store.init 返回 1`)
+print(`  db = ${store.db_path()}`)
+store.clear()
+check(store.count() == 0, `清空后 count() == 0`)
+
+// ---------------------------------------------------------------------------
+// 注入记录
+// ---------------------------------------------------------------------------
+
+section(`注入记录 + 连续去重`)
+var int a = store.record(`alpha`, `WinA`, `pa.exe`, 1000)
+var int b = store.record(`beta 你好世界`, `WinB`, `pb.exe`, 2000)
+var int c = store.record(`beta 你好世界`, `WinB2`, `pb2.exe`, 3000)   // 连续重复 → 复用 b
+var int d = store.record(`alpha`, `WinC`, `pc.exe`, 4000)             // 与 a 同内容但不连续 → 新条
+
+check(a > 0 && b > 0 && d > 0, `record 返回有效 id`)
+check(c == b, `连续去重：重复内容复用最近一条 id`)
+check(store.count() == 3, `去重后总数 == 3（a,b,d）`)
+
+// ---------------------------------------------------------------------------
+// recent：按时间倒序
+// ---------------------------------------------------------------------------
+
+section(`recent 排序`)
+var list rec = store.recent(10)
+check(list_size(rec) == 3, `recent 返回 3 条`)
+check(cell(rec, 0, `id`) == d, `recent[0] 是最新（d, ts=4000）`)
+check(cell(rec, 1, `id`) == b, `recent[1] 是 b（去重后 ts 更新为 3000）`)
+check(cell(rec, 2, `id`) == a, `recent[2] 是最旧（a, ts=1000）`)
+
+// ---------------------------------------------------------------------------
+// search：内容 / 窗口 / 全部
+// ---------------------------------------------------------------------------
+
+section(`search`)
+var list s_content = store.search(`alpha`, `content`, 50)
+check(list_size(s_content) == 2, `内容搜索 'alpha' 命中 2 条`)
+
+var list s_cn = store.search(`你好`, `content`, 50)
+check(list_size(s_cn) == 1, `内容搜索中文 '你好' 命中 1 条`)
+check(cell(s_cn, 0, `id`) == b, `中文命中的是 b`)
+
+var list s_win = store.search(`WinA`, `window`, 50)
+check(list_size(s_win) == 1, `窗口搜索 'WinA' 命中 1 条`)
+check(cell(s_win, 0, `id`) == a, `窗口命中的是 a`)
+
+var list s_all = store.search(`alpha`, `all`, 50)
+check(list_size(s_all) == 2, `全部搜索 'alpha' 命中 2 条`)
+
+var list s_none = store.search(`不存在的关键字zzz`, `all`, 50)
+check(list_size(s_none) == 0, `无匹配返回空列表`)
+
+var list s_empty = store.search(``, `all`, 10)
+check(list_size(s_empty) == 3, `空查询退化为 recent（3 条）`)
+
+// ---------------------------------------------------------------------------
+// get_content
+// ---------------------------------------------------------------------------
+
+section(`get_content`)
+check(store.get_content(a) == `alpha`, `get_content(a) == 'alpha'`)
+check(store.get_content(b) == `beta 你好世界`, `get_content(b) 含中文正确`)
+check(store.get_content(999999) == ``, `不存在的 id 返回空串`)
+
+// ---------------------------------------------------------------------------
+// delete
+// ---------------------------------------------------------------------------
+
+section(`delete`)
+var int dn = store.delete(a)
+check(dn == 1, `delete 返回受影响行数 1`)
+check(store.count() == 2, `删除后总数 == 2`)
+check(store.get_content(a) == ``, `被删记录 get_content 返回空`)
+
+// ---------------------------------------------------------------------------
+// 单条长度截断（max_content_kb 默认 256 → 262144 字节）
+// ---------------------------------------------------------------------------
+
+section(`长度截断`)
+var string big = str_repeat(`x`, 300000)
+var int bid = store.record(big, `BigWin`, `big.exe`, 5000)
+var int got_len = str_byte_len(store.get_content(bid))
+check(got_len == 262144, `超长内容截断到 262144 字节（实际 ${got_len}）`)
+
+// 空内容跳过
+check(store.record(``, `X`, `y`, 6000) == 0, `空内容 record 返回 0`)
+
+// ---------------------------------------------------------------------------
+// clear
+// ---------------------------------------------------------------------------
+
+section(`clear`)
+store.clear()
+check(store.count() == 0, `clear 后 count() == 0`)
+check(list_size(store.recent(10)) == 0, `clear 后 recent 为空`)
+
+// ---------------------------------------------------------------------------
+// 收尾
+// ---------------------------------------------------------------------------
+
+store.close()
+file_delete(root + `/data/clipz.db`)
+
+print(``)
+print(`=== 结果：${_pass} 通过, ${_fail} 失败 ===`)
+if (_fail == 0) {
+    print(`M2 存储层验收通过 ✓`)
+} else {
+    print(`M2 存在失败项 ✗`)
+}
