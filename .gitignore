@@ -1,1 +1,5 @@
 /data
+
+# 非交互 SSH 部署辅助脚本（含明文密码，绝不入库）
+.askpass.bat
+.remote/

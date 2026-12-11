@@ -200,22 +200,26 @@ function build() :
     gui.pack(clear_btn, side: `right`, padx: 4)
     gui.pack(del_btn,   side: `right`, padx: 4)
 
-    // --- 中部列表 ---
-    // 不绑 command：单击/方向键仅在 listbox 内部改变选中（不发回填），双击/回车才 on_submit 回填。
-    // detail 样式三槽位：标题=内容摘要/图片标题/文件标题、描述(desc)=类型标注+窗口名、
-    // 右侧元信息(meta)=时间；icon_size>0 时为图片条显示缩略图图标列（其它类型无图标）。
-    list_box = gui.listbox(win, height: 16, selectmode: `single`, scrollbar: true,
-                           style: `detail`, desc_lines: 1, icon_size: _icon_size,
-                           on_submit: `panel.on_item_click`)
-    gui.pack(list_box, side: `top`, fill: `both`, expand: true, padx: 8, pady: 4)
-
     // --- 底部状态条：状态文本（左，撑满）+ 退出按钮（右）---
+    // 必须在「中部列表」之前 pack：listbox 用 expand:true，若先 pack 它会吃光窗口剩余空间，
+    // 把后 pack 的底部条挤成 0 高而永不显示（Tk/pack 顺序陷阱，win+mac 同现）。先占住底边，
+    // 再让 listbox 填充真正的中部余量。
     var int bottom = gui.frame(win)
     gui.pack(bottom, side: `bottom`, fill: `x`, padx: 8, pady: 6)
     status_label = gui.label(bottom, ``)
     gui.pack(status_label, side: `left`, fill: `x`, expand: true)
     var int quit_btn = gui.button(bottom, `退出`, command: `panel.on_quit`)
     gui.pack(quit_btn, side: `right`, padx: 4)
+
+    // --- 中部列表 ---
+    // 不绑 command：单击/方向键仅在 listbox 内部改变选中（不发回填），双击/回车才 on_submit 回填。
+    // detail 样式三槽位：标题=内容摘要/图片标题/文件标题、描述(desc)=类型标注+窗口名、
+    // 右侧元信息(meta)=时间；icon_size>0 时为图片条显示缩略图图标列（其它类型无图标）。
+    // 最后 pack（expand:true）：此时顶栏与底栏已各占其位，listbox 只填充中部余量。
+    list_box = gui.listbox(win, height: 16, selectmode: `single`, scrollbar: true,
+                           style: `detail`, desc_lines: 1, icon_size: _icon_size,
+                           on_submit: `panel.on_item_click`)
+    gui.pack(list_box, side: `top`, fill: `both`, expand: true, padx: 8, pady: 4)
 
     // 窗口级事件：close 隐藏（非退出，§7.2）、key 处理 Escape/Delete
     gui.on(win, `close`, `panel.on_close`)

@@ -15,8 +15,8 @@
 //   clipz_clip_write_files(s)  -> int    (write '\n'-joined paths back as file URLs)
 //   clipz_owner_title()        -> string (source app name — macOS has no public pasteboard-owner API)
 //   clipz_owner_proc()         -> string (source app bundle executable name)
-//   clipz_hotkey_register_str(s)-> int   (parse combo -> CGEventTap global hotkey; 1 ok / 0 fail)
-//   clipz_hotkey_unregister()  -> int    (tear down the event tap)
+//   clipz_hotkey_register_str(s)-> int   (parse combo -> keycode+mods for state polling; 1 ok / 0 fail)
+//   clipz_hotkey_unregister()  -> int    (unregister the hot key)
 //   clipz_hotkey_wait(ms)      -> int    (1 hit / 0 timeout / -1 exit)
 //   clipz_single_instance(n)   -> int    (flock on a per-user lock file: 1 first / 0 taken / -1 err)
 //   clipz_single_release()     -> int    (release the lock)
@@ -28,10 +28,10 @@
 //   * Image format is PNG (ext="png"), the natural macOS pasteboard image type;
 //     the neutral contract lets the backend choose (decision 4). The watcher names
 //     the blob from the returned ext, so nothing is hard-coded to .bmp.
-//   * Global hotkeys use a CGEventTap on the CALLING thread's run loop. macOS gates
-//     event taps behind the Accessibility permission, so if the host app is not
-//     trusted, CGEventTapCreate returns NULL and register_str reports 0 — the exact
-//     "unavailable" path the contract already defines (docs §13).
+//   * Global hotkeys are detected by POLLING CGEventSourceKeyState for the combo's keys
+//     (see the hotkey section below). Event-delivery APIs were tried first and none
+//     delivered in this session: a CGEventTap was never fed, and Carbon
+//     RegisterEventHotKey registered but its kEventHotKeyPressed handler never fired.
 //   * The status item (tray) is main-thread-only AppKit, so it is created/removed via
 //     dispatch to the main queue; tray_wait polls a flag the menu actions set. In a
 //     headless session (no GUI run loop) the item simply never appears and wait times
@@ -46,9 +46,10 @@
 #include "tabby_plugin.h"
 
 #import <Cocoa/Cocoa.h>
-#import <Carbon/Carbon.h>                     // kVK_ANSI_* virtual key codes
-#import <CoreFoundation/CoreFoundation.h>     // CFRunLoop* (hotkey tap run-loop source)
-#import <CoreGraphics/CGEvent.h>              // CGEvent accessors + CGEventTapCreate/Enable
+#import <Carbon/Carbon.h>                     // kVK_* virtual key codes + modifier constants
+#import <CoreFoundation/CoreFoundation.h>     // CoreFoundation types
+#import <CoreGraphics/CGEvent.h>              // CGKeyCode + CGEvent types
+#import <CoreGraphics/CGEventSource.h>        // CGEventSourceKeyState (hotkey state polling)
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -320,16 +321,12 @@ static void clipz_owner_proc(TbCtx* ctx)
 
 
 // ---------------------------------------------------------------------------
-// Global hotkey (CGEventTap on the calling thread's run loop)
+// Global hotkey (key-state polling via CGEventSourceKeyState)
 // ---------------------------------------------------------------------------
 //
-// combo text -> (virtual key code, CGEventFlags). Modifier tokens map to the
-// macOS masks; the neutral "win" token maps to Command (the mac "primary" key),
-// "alt" to Option. The four-mask comparison ignores device/fn bits.
-
-static const CGEventFlags kModMaskAll =
-    kCGEventFlagMaskCommand | kCGEventFlagMaskShift |
-    kCGEventFlagMaskAlternate | kCGEventFlagMaskControl;
+// combo text -> (virtual key code, Carbon modifier mask). The neutral "win" token
+// maps to Command (the mac primary key), "alt" to Option. The kVK_ANSI_* codes
+// double as Carbon virtual key codes, so combo_char_to_keycode is reused as-is.
 
 // ANSI (US) virtual key codes for the characters a combo may name as its main key.
 static const struct { char c; int64_t code; } kAnsiMap[] = {
@@ -355,48 +352,45 @@ static int64_t combo_char_to_keycode(char c)
     return -1;
 }
 
-static CFMachPortRef       g_tap        = NULL;   // CGEventTapRef is a CFMachPortRef
-static CFRunLoopSourceRef  g_tapSource  = NULL;
-static volatile int        g_hotkeyHit  = 0;
-static int64_t             g_hotKeyCode = -1;
-static CGEventFlags        g_hotkeyFlags= 0;
+// --- Global hotkey state (key-state POLLING) ---
+// Neither event-DELIVERY mechanism works in this session: a CGEventTap armed its run
+// loop but was never fed (CFRunLoopRunResult=3), and Carbon RegisterEventHotKey
+// registered fine (status=0, valid ref) yet its kEventHotKeyPressed handler never
+// fired — the WindowServer simply does not dispatch global key events to this process
+// here (typical of a virtualized / remote-display macOS). So detection is done by
+// POLLING: clipz_hotkey_wait queries CGEventSourceKeyState() every 10 ms for the
+// combo's keys and reports a hit on the up->down edge. This needs no event tap, no
+// Carbon dispatch, no run loop and no Input Monitoring — it just reads key state, which
+// reflects both physical and injected (screen-sharing) events. It also never
+// reserves/swallows the combo the way RegisterEventHotKey would.
+static UInt32            g_hkKeyCode    = 0;   // main key (kVK_ANSI_*); 0 = nothing registered
+static UInt32            g_hkMods       = 0;   // Carbon modifier mask (cmdKey/controlKey/optionKey/shiftKey)
+static volatile int      g_comboWasDown = 0;   // edge detector: 1 while the combo is held
 
-// Listen-only tap callback: runs on the thread whose run loop the tap is added
-// to (the hotkey emit task), i.e. while clipz_hotkey_wait pumps that loop.
-static CGEventRef hotkey_tap_cb(CGEventTapProxy proxy, CGEventType type,
-                                CGEventRef event, void* refcon)
+// vkey_down(kc) -> 1 if virtual key kc is currently down, read from the combined session
+// state (reflects physical + injected events). Synchronous query; no run loop needed.
+static int vkey_down(CGKeyCode kc)
 {
-    (void)proxy; (void)refcon;
-    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-        if (g_tap) CGEventTapEnable(g_tap, true);
-        return event;
-    }
-    if (type == kCGEventKeyDown) {
-        int64_t kc = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
-        CGEventFlags fl = CGEventGetFlags(event) & kModMaskAll;
-        if (kc == g_hotKeyCode && fl == g_hotkeyFlags) {
-            g_hotkeyHit = 1;
-        }
-    }
-    return event;   // listen-only: never modify/swallow
+    return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, kc) ? 1 : 0;
 }
 
-// Tear down any existing tap (called before (re)registering and on unregister).
-static void hotkey_teardown(void)
+// combo_is_down() -> 1 if the registered combo's main key AND every required modifier
+// are currently held. Modifier key codes come in left/right pairs; either side counts.
+// Returns 0 when nothing is registered yet.
+static int combo_is_down(void)
 {
-    if (g_tap) { CGEventTapEnable(g_tap, false); }
-    if (g_tapSource) {
-        CFRunLoopRemoveSource(CFRunLoopGetCurrent(), g_tapSource, kCFRunLoopCommonModes);
-        CFRelease(g_tapSource);
-        g_tapSource = NULL;
-    }
-    if (g_tap) { CFRelease(g_tap); g_tap = NULL; }
-    g_hotkeyHit = 0;
+    if (g_hkKeyCode == 0) return 0;
+    if (!vkey_down((CGKeyCode)g_hkKeyCode)) return 0;
+    if ((g_hkMods & controlKey) && !vkey_down(kVK_Control) && !vkey_down(kVK_RightControl)) return 0;
+    if ((g_hkMods & shiftKey)   && !vkey_down(kVK_Shift)   && !vkey_down(kVK_RightShift))   return 0;
+    if ((g_hkMods & optionKey)  && !vkey_down(kVK_Option)  && !vkey_down(kVK_RightOption))  return 0;
+    if ((g_hkMods & cmdKey)     && !vkey_down(kVK_Command) && !vkey_down(kVK_RightCommand)) return 0;
+    return 1;
 }
 
 // clipz_hotkey_register_str(combo) -> int
-// Parse a neutral combo ("ctrl+shift+c") and install a CGEventTap. 1 ok / 0 fail
-// (unparsable, or the Accessibility permission is not granted -> tap is NULL).
+// Parse a neutral combo ("ctrl+shift+c") into (keycode, modifier mask) that wait() polls
+// via CGEventSourceKeyState. 1 ok / 0 fail (unparsable main key).
 static void clipz_hotkey_register_str(TbCtx* ctx)
 {
     @autoreleasepool {
@@ -412,7 +406,7 @@ static void clipz_hotkey_register_str(TbCtx* ctx)
             if (buf[i] >= 'A' && buf[i] <= 'Z') buf[i] = (char)(buf[i] - 'A' + 'a');
         }
 
-        CGEventFlags flags = 0;
+        UInt32 mods = 0;
         int64_t kc = -1;
         char* lastplus = strrchr(buf, '+');
         char* mainkey  = lastplus ? lastplus + 1 : buf;
@@ -421,28 +415,19 @@ static void clipz_hotkey_register_str(TbCtx* ctx)
             *lastplus = '\0';
             char* save = NULL;
             for (char* t = strtok_r(buf, "+", &save); t; t = strtok_r(NULL, "+", &save)) {
-                if      (!strcmp(t,"win")||!strcmp(t,"cmd")||!strcmp(t,"command")) flags |= kCGEventFlagMaskCommand;
-                else if (!strcmp(t,"ctrl")||!strcmp(t,"control"))                  flags |= kCGEventFlagMaskControl;
-                else if (!strcmp(t,"alt")||!strcmp(t,"option"))                    flags |= kCGEventFlagMaskAlternate;
-                else if (!strcmp(t,"shift"))                                       flags |= kCGEventFlagMaskShift;
+                if      (!strcmp(t,"win")||!strcmp(t,"cmd")||!strcmp(t,"command")) mods |= cmdKey;
+                else if (!strcmp(t,"ctrl")||!strcmp(t,"control"))                  mods |= controlKey;
+                else if (!strcmp(t,"alt")||!strcmp(t,"option"))                    mods |= optionKey;
+                else if (!strcmp(t,"shift"))                                       mods |= shiftKey;
             }
         }
         if (kc < 0) { H->ret_int(ctx, 0); return; }
 
-        hotkey_teardown();
-        g_hotKeyCode  = kc;
-        g_hotkeyFlags = flags;
-        g_hotkeyHit   = 0;
-
-        CGEventMask mask = CGEventMaskBit(kCGEventKeyDown);
-        g_tap = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap,
-                                 kCGEventTapOptionListenOnly, mask, hotkey_tap_cb, NULL);
-        if (g_tap == NULL) { H->ret_int(ctx, 0); return; }   // Accessibility not granted
-
-        g_tapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, g_tap, 0);
-        if (g_tapSource == NULL) { CFRelease(g_tap); g_tap = NULL; H->ret_int(ctx, 0); return; }
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), g_tapSource, kCFRunLoopCommonModes);
-        CGEventTapEnable(g_tap, true);
+        // No system registration: clipz_hotkey_wait polls CGEventSourceKeyState for this
+        // combo. Store the parsed keycode + modifier mask and (re)arm the edge detector.
+        g_hkKeyCode    = (UInt32)kc;
+        g_hkMods       = mods;
+        g_comboWasDown = 0;
         H->ret_int(ctx, 1);
     }
 }
@@ -450,14 +435,18 @@ static void clipz_hotkey_register_str(TbCtx* ctx)
 // clipz_hotkey_unregister() -> int. Returns 1.
 static void clipz_hotkey_unregister(TbCtx* ctx)
 {
-    hotkey_teardown();
-    g_hotKeyCode = -1;
+    g_hkKeyCode    = 0;
+    g_hkMods       = 0;
+    g_comboWasDown = 0;
     H->ret_int(ctx, 1);
 }
 
 // clipz_hotkey_wait(ms) -> int
-// Pump this thread's run loop for up to ms inside a blocking region (lock released,
-// GUI/other tasks keep running). 1 hit / 0 timeout / -1 exit.
+// Poll CGEventSourceKeyState for the registered combo every 10 ms, for up to ms, inside a
+// blocking region (interpreter lock released, so the GUI/other tasks keep running). A hit
+// is reported on the up->down edge; g_comboWasDown suppresses re-firing while held. No
+// host calls and no run-loop pumping in here — just a lightweight key-state query.
+// 1 hit / 0 timeout.
 static void clipz_hotkey_wait(TbCtx* ctx)
 {
     long long ms = 50;
@@ -468,21 +457,20 @@ static void clipz_hotkey_wait(TbCtx* ctx)
     int wait_ms = H->blocking_begin(ctx, (int)ms);
     if (wait_ms < 0) wait_ms = (int)ms;   // -1 = unlimited; bound it to the request
 
-    g_hotkeyHit = 0;
-    if (g_tap) {
-        double remaining = (double)wait_ms / 1000.0;
-        while (remaining > 0.0 && !g_hotkeyHit) {
-            double slice = remaining > 0.05 ? 0.05 : remaining;
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, slice, true);
-            remaining -= slice;
+    int result = 0;
+    for (int elapsed = 0; elapsed < wait_ms; elapsed += 10) {
+        int down = combo_is_down();
+        if (down && !g_comboWasDown) {  // up -> down edge = one press
+            g_comboWasDown = 1;
+            result = 1;
+            break;
         }
-    } else {
-        // No tap: sleep out the window so callers keep their cadence.
-        struct timespec ts; ts.tv_sec = wait_ms / 1000; ts.tv_nsec = (wait_ms % 1000) * 1000000L;
+        g_comboWasDown = down;
+
+        struct timespec ts; ts.tv_sec = 0; ts.tv_nsec = 10 * 1000000L;
         nanosleep(&ts, NULL);
     }
 
-    int result = g_hotkeyHit ? 1 : 0;
     H->blocking_end(ctx);
     H->ret_int(ctx, result);
 }
