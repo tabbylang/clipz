@@ -26,7 +26,7 @@ endif()
 
 # Windows libraries
 if(WIN32)
-    target_link_libraries(winclip PRIVATE user32 kernel32)
+    target_link_libraries(winclip PRIVATE user32 kernel32 shell32)
 endif()
 
 # On POSIX, keep output lean (though this plugin is Windows-only)

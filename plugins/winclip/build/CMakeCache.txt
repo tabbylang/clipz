@@ -177,7 +177,7 @@ winclip_BINARY_DIR:STATIC=D:/GitHub/Tabby-Projects/clipz/plugins/winclip/build
 winclip_IS_TOP_LEVEL:STATIC=ON
 
 //Dependencies for the target
-winclip_LIB_DEPENDS:STATIC=general;user32;general;kernel32;
+winclip_LIB_DEPENDS:STATIC=general;user32;general;kernel32;general;shell32;
 
 //Value Computed by CMake
 winclip_SOURCE_DIR:STATIC=D:/GitHub/Tabby-Projects/clipz/plugins/winclip

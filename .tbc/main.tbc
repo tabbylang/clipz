@@ -1,40 +1,45 @@
 V,1
-0,13
+0,14
 1,2
 2,use gui
 3,use
 3,gui
-0,14
+0,15
 1,2
 2,use config
 3,use
 3,config
-0,15
+0,16
 1,2
 2,use store
 3,use
 3,store
-0,16
+0,17
 1,2
 2,use watcher
 3,use
 3,watcher
-0,17
+0,18
 1,2
 2,use winclip
 3,use
 3,winclip
-0,18
+0,19
 1,2
 2,use hotkey
 3,use
 3,hotkey
-0,19
+0,20
+1,2
+2,use tray
+3,use
+3,tray
+0,21
 1,2
 2,use panel
 3,use
 3,panel
-0,23
+0,25
 1,6
 2,config.load(``)
 3,config
@@ -43,7 +48,7 @@ V,1
 5,(
 7,
 5,)
-0,28
+0,30
 1,10
 2,var int _single = winclip.single_instance(`single`)
 3,var
@@ -56,7 +61,7 @@ V,1
 5,(
 7,single
 5,)
-0,29
+0,31
 1,7
 2,if (_single == 0) {
 3,if
@@ -66,25 +71,25 @@ V,1
 6,0
 5,)
 5,{
-0,30
+0,32
 1,4
 2,print(`clipz: 已有实例在运行，本实例退出`)
 3,print
 5,(
 7,clipz: 已有实例在运行，本实例退出
 5,)
-0,31
+0,33
 1,4
 2,process_exit(0)
 3,process_exit
 5,(
 6,0
 5,)
-0,32
+0,34
 1,1
 2,}
 5,}
-0,35
+0,37
 1,12
 2,if (store.init(``) == 0) {
 3,if
@@ -99,18 +104,18 @@ V,1
 6,0
 5,)
 5,{
-0,36
+0,38
 1,4
 2,print(`clipz: 存储初始化失败（无法打开 data/clipz.db）`)
 3,print
 5,(
 7,clipz: 存储初始化失败（无法打开 data/clipz.db）
 5,)
-0,37
+0,39
 1,1
 2,}
 5,}
-0,43
+0,45
 1,14
 2,var int init_w = gui.window(`ClipZ`, 1, 1)
 3,var
@@ -127,7 +132,7 @@ V,1
 5,,
 6,1
 5,)
-0,44
+0,46
 1,6
 2,gui.destroy(init_w)
 3,gui
@@ -136,7 +141,7 @@ V,1
 5,(
 3,init_w
 5,)
-0,47
+0,49
 1,6
 2,watcher.set_record_handler(`panel.refresh_list`)
 3,watcher
@@ -145,7 +150,7 @@ V,1
 5,(
 7,panel.refresh_list
 5,)
-0,50
+0,52
 1,6
 2,hotkey.set_show_handler(`panel.show_panel`)
 3,hotkey
@@ -156,6 +161,24 @@ V,1
 5,)
 0,55
 1,6
+2,tray.set_show_handler(`panel.show_panel`)
+3,tray
+5,.
+3,set_show_handler
+5,(
+7,panel.show_panel
+5,)
+0,56
+1,6
+2,tray.set_quit_handler(`panel.quit_request`)
+3,tray
+5,.
+3,set_quit_handler
+5,(
+7,panel.quit_request
+5,)
+0,61
+1,6
 2,emit watcher.run()
 3,emit
 3,watcher
@@ -163,7 +186,7 @@ V,1
 3,run
 5,(
 5,)
-0,56
+0,62
 1,6
 2,emit hotkey.run()
 3,emit
@@ -172,7 +195,16 @@ V,1
 3,run
 5,(
 5,)
-0,60
+0,63
+1,6
+2,emit tray.run()
+3,emit
+3,tray
+5,.
+3,run
+5,(
+5,)
+0,67
 1,10
 2,while (!panel.quit_requested()) {
 3,while
@@ -185,7 +217,7 @@ V,1
 5,)
 5,)
 5,{
-0,61
+0,68
 1,6
 2,gui.update(100)
 3,gui
@@ -194,11 +226,19 @@ V,1
 5,(
 6,100
 5,)
-0,62
+0,69
 1,1
 2,}
 5,}
-0,67
+0,75
+1,5
+2,tray.shutdown()
+3,tray
+5,.
+3,shutdown
+5,(
+5,)
+0,76
 1,5
 2,hotkey.shutdown()
 3,hotkey
@@ -206,7 +246,7 @@ V,1
 3,shutdown
 5,(
 5,)
-0,68
+0,77
 1,5
 2,watcher.stop()
 3,watcher
@@ -214,14 +254,14 @@ V,1
 3,stop
 5,(
 5,)
-0,69
+0,78
 1,4
 2,sleep(400)
 3,sleep
 5,(
 6,400
 5,)
-0,70
+0,79
 1,5
 2,store.close()
 3,store
@@ -229,7 +269,7 @@ V,1
 3,close
 5,(
 5,)
-0,71
+0,80
 1,5
 2,winclip.single_release()
 3,winclip

@@ -3,7 +3,8 @@
 //
 // M6：收尾——配置加载（clipz.cfg）、单实例探测、容量淘汰（由 store 随配置生效）、退出、打包。
 //     · 启动顺序：config.load → 单实例占位 → store.init → 构建后台任务 → 常驻 GUI 循环。
-//     · 单实例：用命名 IPC 端点占位，已被活动实例占用则本实例退出（§13「单实例」）。
+//     · 单实例：用命名 mutex 占位（Windows 命名管道允许多实例，ipc 无法探测），已被活动实例持有则退出（§13）。
+//     · 托盘：emit tray.run() 常驻，图标右键菜单「打开面板 / 退出」经 gui.post 排到主线程（§7.2）。
 //
 // M5：装配 store + 剪贴板监视 + 全局热键，面板初始隐藏、由热键 gui.post(panel.show_panel) 唤起。
 //     · 热键任务在自身线程注册热键并泵消息（§4.5），命中即 gui.post 到主线程构建/置顶面板。
@@ -16,6 +17,7 @@ use store
 use watcher
 use winclip
 use hotkey
+use tray
 use panel
 
 // 加载配置：解析 ROOT（CLIPZ_HOME → args[0] → 当前目录）并读取 <ROOT>/clipz.cfg 覆盖默认值（§5.1、§12）。
@@ -49,11 +51,16 @@ watcher.set_record_handler(`panel.refresh_list`)
 // 热键命中时唤起面板（gui.post 排到主线程执行，见 §10.2）
 hotkey.set_show_handler(`panel.show_panel`)
 
-// 面板初始隐藏：不在此构建，等首次热键命中经 gui.post 重建（§7.2）
+// 托盘菜单：「打开面板」唤起面板、「退出」置退出标志（均经 gui.post 排到主线程，见 §7.2）
+tray.set_show_handler(`panel.show_panel`)
+tray.set_quit_handler(`panel.quit_request`)
+
+// 面板初始隐藏：不在此构建，等首次热键/托盘命中经 gui.post 重建（§7.2）
 
 // 启动后台任务（fire-and-forget；任务内各自 thread_set_background）
 emit watcher.run()
 emit hotkey.run()
+emit tray.run()
 
 // 主线程常驻事件循环：轮询/派发事件（含 gui.post 排入的回调），等待时释放解释器锁，
 // 后台监视/热键任务照常运行。窗口数为 0（面板隐藏）时循环不退出，程序常驻。
@@ -61,9 +68,11 @@ while (!panel.quit_requested()) {
     gui.update(100)
 }
 
-// 收尾：停止热键与监视、关闭存储、释放单实例 mutex。
-// 先置停止标志，再等待一个轮询周期让后台任务观察到标志并退出各自的循环，
-// 之后才 store.close()，避免监视任务在连接关闭后仍写入（竞态）。
+// 收尾：停止托盘/热键/监视、关闭存储、释放单实例 mutex。
+// 先置停止标志，再等待一个轮询周期让后台任务观察到标志并退出各自的循环
+// （托盘任务在退出循环后于本任务线程 tray_remove），之后才 store.close()，
+// 避免监视任务在连接关闭后仍写入（竞态）。
+tray.shutdown()
 hotkey.shutdown()
 watcher.stop()
 sleep(400)

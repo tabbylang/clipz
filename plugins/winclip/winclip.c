@@ -11,6 +11,9 @@
 //   winclip_hotkey_wait(ms)      -> int   (1=hit, 0=timeout, -1=exit)
 //   winclip_single_instance(n)   -> int   (named mutex: 1=first, 0=already running, -1=err)
 //   winclip_single_release()     -> int   (release single-instance mutex)
+//   winclip_tray_add(tip,open,exit)-> int (Shell_NotifyIcon + popup menu, 1=ok)
+//   winclip_tray_wait(ms)        -> int   (1=open panel, 2=exit, 0=timeout, -1=quit)
+//   winclip_tray_remove()        -> int   (remove tray icon; same thread as add)
 //
 // Build: cmake -B build; cmake --build build --config Release
 // Output: winclip.dll -> copy to <project>/plugins/
@@ -22,6 +25,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>   // Shell_NotifyIcon / NOTIFYICONDATA (excluded by WIN32_LEAN_AND_MEAN)
 #include <psapi.h>
 #endif
 
@@ -554,6 +558,175 @@ static void winclip_single_release(TbCtx* ctx)
 }
 
 // ---------------------------------------------------------------------------
+// System tray icon (Shell_NotifyIcon) + popup menu
+// ---------------------------------------------------------------------------
+//
+// The tray window and its message pump must live on the SAME thread (the tray
+// callback message is delivered to the window's thread queue), exactly like the
+// hotkey pump. tray.tb runs an emit task that calls winclip_tray_add() then
+// loops winclip_tray_wait(); a menu selection is reported back as an event code
+// and the Tabby side dispatches it via gui.post (open panel / quit).
+
+#define WM_TRAYICON      (WM_APP + 1)
+#define TRAY_ID          1
+#define TRAY_CMD_OPEN    1001
+#define TRAY_CMD_EXIT    1002
+
+static HWND          g_trayWnd    = NULL;
+static NOTIFYICONDATAW g_nid;
+static volatile LONG g_trayEvent  = 0;   // 0=none, 1=open, 2=exit
+static wchar_t       g_openText[64] = {0};
+static wchar_t       g_exitText[64] = {0};
+static const wchar_t* TRAY_WND_CLASS = L"TabbyWinClipTray";
+
+// Convert a UTF-8 (borrowed, byte-length) string into a fixed wide buffer.
+static void tray_utf8_to_wide(const char* s, int slen, wchar_t* dst, int dstcap)
+{
+    if (!s || slen <= 0 || dstcap <= 0) { if (dstcap > 0) dst[0] = L'\0'; return; }
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, slen, dst, dstcap - 1);
+    if (n < 0) n = 0;
+    dst[n] = L'\0';
+}
+
+static LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    if (msg == WM_TRAYICON) {
+        UINT ev = (UINT)LOWORD(lParam);
+        if (ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU) {
+            HMENU menu = CreatePopupMenu();
+            if (menu) {
+                AppendMenuW(menu, MF_STRING,   TRAY_CMD_OPEN, g_openText);
+                AppendMenuW(menu, MF_SEPARATOR, 0,            NULL);
+                AppendMenuW(menu, MF_STRING,   TRAY_CMD_EXIT, g_exitText);
+                POINT pt; GetCursorPos(&pt);
+                SetForegroundWindow(hwnd);   // required for proper menu dismissal
+                // TPM_RETURNCMD gives the chosen id synchronously; TrackPopupMenu
+                // runs its own modal pump (Win32 only, no host calls) inside our
+                // blocking region.
+                int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                         pt.x, pt.y, 0, hwnd, NULL);
+                DestroyMenu(menu);
+                PostMessage(hwnd, WM_NULL, 0, 0);
+                if (cmd == TRAY_CMD_OPEN)      InterlockedExchange(&g_trayEvent, 1);
+                else if (cmd == TRAY_CMD_EXIT) InterlockedExchange(&g_trayEvent, 2);
+            }
+        } else if (ev == WM_LBUTTONDBLCLK || ev == WM_LBUTTONUP) {
+            InterlockedExchange(&g_trayEvent, 1);   // left click opens the panel
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+// winclip_tray_add(tooltip, open_text, exit_text) -> int
+// Creates the hidden tray window (on the calling thread) and adds the notify
+// icon. Returns 1 on success, 0 on failure. All strings are UTF-8.
+static void winclip_tray_add(TbCtx* ctx)
+{
+#ifdef _WIN32
+    int len = 0;
+    const char* tip    = H->arg_string(ctx, 0, &len);
+    int tiplen = len;
+    const char* openT  = H->arg_string(ctx, 1, &len);
+    int openlen = len;
+    const char* exitT  = H->arg_string(ctx, 2, &len);
+    int exitlen = len;
+
+    tray_utf8_to_wide(openT, openlen, g_openText, 64);
+    tray_utf8_to_wide(exitT, exitlen, g_exitText, 64);
+    if (g_openText[0] == L'\0') { wcscpy(g_openText, L"Open"); }
+    if (g_exitText[0] == L'\0') { wcscpy(g_exitText, L"Exit"); }
+
+    HINSTANCE hInst = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc   = TrayWndProc;
+    wc.hInstance     = hInst;
+    wc.lpszClassName = TRAY_WND_CLASS;
+    if (!RegisterClassW(&wc)) {
+        DWORD err = GetLastError();
+        if (err != ERROR_CLASS_ALREADY_EXISTS) { H->ret_int(ctx, 0); return; }
+    }
+
+    // Regular (never-shown) top-level window: SetForegroundWindow/TrackPopupMenu
+    // behave correctly here, unlike a message-only (HWND_MESSAGE) window.
+    g_trayWnd = CreateWindowExW(0, TRAY_WND_CLASS, L"TabbyWinClipTray", 0,
+                                0, 0, 0, 0, NULL, NULL, hInst, NULL);
+    if (!g_trayWnd) { H->ret_int(ctx, 0); return; }
+
+    ZeroMemory(&g_nid, sizeof(g_nid));
+    g_nid.cbSize          = sizeof(g_nid);
+    g_nid.hWnd            = g_trayWnd;
+    g_nid.uID             = TRAY_ID;
+    g_nid.uFlags          = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    g_nid.uCallbackMessage= WM_TRAYICON;
+    g_nid.hIcon           = LoadIconW(NULL, IDI_APPLICATION);
+    tray_utf8_to_wide(tip, tiplen, g_nid.szTip, 128);
+    if (g_nid.szTip[0] == L'\0') { wcscpy(g_nid.szTip, L"ClipZ"); }
+
+    if (!Shell_NotifyIconW(NIM_ADD, &g_nid)) {
+        DestroyWindow(g_trayWnd);
+        g_trayWnd = NULL;
+        H->ret_int(ctx, 0);
+        return;
+    }
+    H->ret_int(ctx, 1);
+#else
+    H->ret_int(ctx, 0);
+#endif
+}
+
+// winclip_tray_wait(ms) -> int
+// Pumps the tray window's messages for up to ms milliseconds in a blocking
+// region. Returns: 1 = open panel, 2 = exit, 0 = timeout, -1 = WM_QUIT.
+static void winclip_tray_wait(TbCtx* ctx)
+{
+#ifdef _WIN32
+    long long ms = 50;
+    H->arg_int(ctx, 0, &ms);
+    if (ms < 0) ms = 0;
+    if (ms > 10000) ms = 10000;
+
+    int wait_ms = H->blocking_begin(ctx, (int)ms);
+    int result = 0;
+    DWORD deadline = GetTickCount() + (DWORD)wait_ms;
+    MSG msg;
+    while (TRUE) {
+        LONG e = InterlockedExchange(&g_trayEvent, 0);
+        if (e != 0) { result = (int)e; break; }
+        DWORD remaining = deadline - GetTickCount();
+        if ((int)remaining <= 0) break;
+        DWORD wr = MsgWaitForMultipleObjects(0, NULL, FALSE, remaining, QS_ALLINPUT);
+        if (wr == WAIT_TIMEOUT) break;
+        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) { result = -1; goto tray_done; }
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+    }
+tray_done:
+    H->blocking_end(ctx);
+    H->ret_int(ctx, result);
+#else
+    H->ret_int(ctx, 0);
+#endif
+}
+
+// winclip_tray_remove() -> int
+// Removes the notify icon and destroys the tray window. MUST be called on the
+// same thread that created the window (tray.run() body does this). Returns 1.
+static void winclip_tray_remove(TbCtx* ctx)
+{
+#ifdef _WIN32
+    if (g_trayWnd) {
+        Shell_NotifyIconW(NIM_DELETE, &g_nid);
+        DestroyWindow(g_trayWnd);
+        g_trayWnd = NULL;
+    }
+#endif
+    H->ret_int(ctx, 1);
+}
+
+// ---------------------------------------------------------------------------
 // Plugin descriptor
 // ---------------------------------------------------------------------------
 
@@ -568,7 +741,10 @@ static void winclip_single_release(TbCtx* ctx)
     X(winclip_hotkey_unregister, 0, winclip_hotkey_unregister) \
     X(winclip_hotkey_wait,       1, winclip_hotkey_wait)       \
     X(winclip_single_instance,   1, winclip_single_instance)   \
-    X(winclip_single_release,    0, winclip_single_release)
+    X(winclip_single_release,    0, winclip_single_release)    \
+    X(winclip_tray_add,          3, winclip_tray_add)          \
+    X(winclip_tray_wait,         1, winclip_tray_wait)         \
+    X(winclip_tray_remove,       0, winclip_tray_remove)
 
 // "" capability: pure Win32 API, no sandbox gating needed
 TABBY_PLUGIN_DEFINE("winclip", "", WINCLIP_ENTRIES);

@@ -186,3 +186,39 @@ function single_release() :
     }
     return 1
 }
+
+// ---------------------------------------------------------------------------
+// 系统托盘（Shell_NotifyIcon + 弹出菜单）
+// ---------------------------------------------------------------------------
+// 托盘窗口与其消息泵必须在同一线程（回调消息投递到窗口所在线程队列），
+// 同热键约束；tray.run() emit 任务内 tray_add 后循环 tray_wait。
+
+// 创建隐藏托盘窗口并添加图标（在当前线程）。
+// tooltip/open_text/exit_text 均为 UTF-8。返回 1=成功, 0=失败。
+function tray_add(tooltip, open_text, exit_text) :
+{
+    if (_loaded) {
+        return winclip_tray_add(tooltip, open_text, exit_text)
+    }
+    return 0
+}
+
+// 泵托盘消息至多 ms 毫秒。
+// 返回: 1=打开面板, 2=退出, 0=超时, -1=WM_QUIT
+function tray_wait(ms) :
+{
+    if (_loaded) {
+        return winclip_tray_wait(ms)
+    }
+    sleep(ms)
+    return 0
+}
+
+// 移除托盘图标并销毁窗口（必须在 tray_add 的同一线程调用）
+function tray_remove() :
+{
+    if (_loaded) {
+        return winclip_tray_remove()
+    }
+    return 1
+}

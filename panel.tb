@@ -520,6 +520,14 @@ function quit_requested() :
     return _quit
 }
 
+// 经 gui.post(panel.quit_request, 0) 从后台任务（如托盘「退出」）排入主线程的退出请求。
+// 只置退出标志：主循环 `while(!panel.quit_requested())` 会在下一轮退出，无需 gui.quit()。
+function quit_request(arg) :
+{
+    _quit = true
+    return 0
+}
+
 // 窗口关闭请求：隐藏面板而非退出（程序常驻，§7.2）
 function on_close(ev) :
 {
