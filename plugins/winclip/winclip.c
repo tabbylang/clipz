@@ -9,6 +9,8 @@
 //   winclip_hotkey_register(m,v) -> int   (RegisterHotKey, 1=ok 0=fail)
 //   winclip_hotkey_unregister()  -> int   (UnregisterHotKey)
 //   winclip_hotkey_wait(ms)      -> int   (1=hit, 0=timeout, -1=exit)
+//   winclip_single_instance(n)   -> int   (named mutex: 1=first, 0=already running, -1=err)
+//   winclip_single_release()     -> int   (release single-instance mutex)
 //
 // Build: cmake -B build; cmake --build build --config Release
 // Output: winclip.dll -> copy to <project>/plugins/
@@ -473,6 +475,85 @@ done:
 }
 
 // ---------------------------------------------------------------------------
+// Single-instance detection (named mutex)
+// ---------------------------------------------------------------------------
+//
+// Windows named pipes allow multiple server instances on the same name, so an
+// ipc_listen()-style probe cannot detect a second process. The canonical Win32
+// single-instance mechanism is a named mutex: CreateMutexW succeeds for every
+// caller, but GetLastError()==ERROR_ALREADY_EXISTS tells the second process
+// that a live owner already holds the name. The handle is kept open for the
+// process lifetime; the kernel releases it automatically on exit (even crash).
+
+static HANDLE g_singleMutex = NULL;
+
+// winclip_single_instance(name) -> int
+// Creates/opens a session-local named mutex derived from `name`.
+// Returns: 1 = this is the first (owning) instance, 0 = another live instance
+// already holds it, -1 = error (bad arg / CreateMutexW failure).
+static void winclip_single_instance(TbCtx* ctx)
+{
+#ifdef _WIN32
+    int len = 0;
+    const char* name = H->arg_string(ctx, 0, &len);
+    if (!name || len <= 0) {
+        H->ret_int(ctx, -1);
+        return;
+    }
+
+    // Build mutex name: "Local\\ClipZ_" + name  (session-local namespace,
+    // no SeCreateGlobalPrivilege required, correct for a desktop app).
+    const wchar_t* prefix = L"Local\\ClipZ_";
+    int plen = lstrlenW(prefix);
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, name, len, NULL, 0);
+    if (wlen <= 0) {
+        H->ret_int(ctx, -1);
+        return;
+    }
+    wchar_t* wname = (wchar_t*)H->alloc((plen + wlen + 1) * sizeof(wchar_t));
+    if (!wname) {
+        H->ret_int(ctx, -1);
+        return;
+    }
+    memcpy(wname, prefix, plen * sizeof(wchar_t));
+    MultiByteToWideChar(CP_UTF8, 0, name, len, wname + plen, wlen);
+    wname[plen + wlen] = L'\0';
+
+    HANDLE h = CreateMutexW(NULL, FALSE, wname);
+    H->free_(wname);
+    if (!h) {
+        H->ret_int(ctx, -1);
+        return;
+    }
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        // A live instance owns the name; do not hold a reference.
+        CloseHandle(h);
+        H->ret_int(ctx, 0);
+        return;
+    }
+    // First instance: keep the handle open for the process lifetime.
+    if (g_singleMutex) { CloseHandle(g_singleMutex); }
+    g_singleMutex = h;
+    H->ret_int(ctx, 1);
+#else
+    H->ret_int(ctx, 1);
+#endif
+}
+
+// winclip_single_release() -> int
+// Releases the single-instance mutex (clean shutdown). Returns 1.
+static void winclip_single_release(TbCtx* ctx)
+{
+#ifdef _WIN32
+    if (g_singleMutex) {
+        CloseHandle(g_singleMutex);
+        g_singleMutex = NULL;
+    }
+#endif
+    H->ret_int(ctx, 1);
+}
+
+// ---------------------------------------------------------------------------
 // Plugin descriptor
 // ---------------------------------------------------------------------------
 
@@ -485,7 +566,9 @@ done:
     X(winclip_owner_proc,        0, winclip_owner_proc)        \
     X(winclip_hotkey_register,   2, winclip_hotkey_register)   \
     X(winclip_hotkey_unregister, 0, winclip_hotkey_unregister) \
-    X(winclip_hotkey_wait,       1, winclip_hotkey_wait)
+    X(winclip_hotkey_wait,       1, winclip_hotkey_wait)       \
+    X(winclip_single_instance,   1, winclip_single_instance)   \
+    X(winclip_single_release,    0, winclip_single_release)
 
 // "" capability: pure Win32 API, no sandbox gating needed
 TABBY_PLUGIN_DEFINE("winclip", "", WINCLIP_ENTRIES);

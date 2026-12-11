@@ -1,18 +1,37 @@
 // main.tb — ClipZ 入口
 // 见 docs/设计文档.md §3、§6.2
 //
+// M6：收尾——配置加载（clipz.cfg）、单实例探测、容量淘汰（由 store 随配置生效）、退出、打包。
+//     · 启动顺序：config.load → 单实例占位 → store.init → 构建后台任务 → 常驻 GUI 循环。
+//     · 单实例：用命名 IPC 端点占位，已被活动实例占用则本实例退出（§13「单实例」）。
+//
 // M5：装配 store + 剪贴板监视 + 全局热键，面板初始隐藏、由热键 gui.post(panel.show_panel) 唤起。
 //     · 热键任务在自身线程注册热键并泵消息（§4.5），命中即 gui.post 到主线程构建/置顶面板。
 //     · 主循环不用 gui.mainloop()：它在窗口数为 0 时立即返回，而本程序面板常驻隐藏（销毁式隐藏，
 //       §7.2），故改用 gui.update() 自建常驻循环，直到 panel 收到「退出」请求。
 
 use gui
+use config
 use store
 use watcher
+use winclip
 use hotkey
 use panel
 
-// 初始化存储（root 为空 → config.home → 当前工作目录，见 §5.1）
+// 加载配置：解析 ROOT（CLIPZ_HOME → args[0] → 当前目录）并读取 <ROOT>/clipz.cfg 覆盖默认值（§5.1、§12）。
+// 必须在 store.init 之前：store 从 config 读 home / max_items / max_content_kb / dedup_move_top。
+config.load(``)
+
+// 单实例探测（§13）：用命名 mutex 占位（Windows 命名管道允许多实例，ipc 无法探测，故用 mutex）。
+// 返回 0 表示已有活动实例持有同名 mutex，本实例退出；返回 1 表示本进程为首个实例（mutex 全程持有）。
+// -1 为插件不可用/出错，此时降级为「不做单实例约束」继续启动。
+var int _single = winclip.single_instance(`single`)
+if (_single == 0) {
+    print(`clipz: 已有实例在运行，本实例退出`)
+    process_exit(0)
+}
+
+// 初始化存储（root 为空 → config.home（已由 load 解析）→ 当前工作目录，见 §5.1）
 if (store.init(``) == 0) {
     print(`clipz: 存储初始化失败（无法打开 data/clipz.db）`)
 }
@@ -42,7 +61,11 @@ while (!panel.quit_requested()) {
     gui.update(100)
 }
 
-// 收尾：停止热键与监视、关闭存储
+// 收尾：停止热键与监视、关闭存储、释放单实例 mutex。
+// 先置停止标志，再等待一个轮询周期让后台任务观察到标志并退出各自的循环，
+// 之后才 store.close()，避免监视任务在连接关闭后仍写入（竞态）。
 hotkey.shutdown()
 watcher.stop()
+sleep(400)
 store.close()
+winclip.single_release()

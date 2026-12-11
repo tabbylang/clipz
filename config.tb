@@ -1,12 +1,23 @@
 // config.tb — 配置加载（热键、上限、路径覆盖）
-// 见 docs/设计文档.md §12
+// 见 docs/设计文档.md §5.1、§12
 //
-// M0：占位。M6 补齐 <ROOT>/clipz.cfg 的 key=value 解析。
+// M6：默认值 + 从 <ROOT>/clipz.cfg（简单 key=value 文本）覆盖。
+//     · ROOT 解析优先级（§5.1）：环境变量 CLIPZ_HOME → 命令行首参（若是目录）→ dir_current()。
+//     · load(root) 读取 <ROOT>/clipz.cfg，逐行解析 key=value，按 DEFAULTS 里同名键的
+//       类型做转换（int / bool / string），未知键忽略、注释（# 或 ;）与空行跳过。
+//     · cfg 未显式给出 home 时，把解析出的 ROOT 落到 home，使 store.init(``) 用到同一根目录。
+//     · get(key) 优先返回 cfg 覆盖值，否则返回默认值。
 
-var string VERSION = `0.1.0-m0`
+var string VERSION = `0.1.0-m6`
 
-// 默认配置。M6 会用 clipz.cfg 覆盖同名键。
+// 默认配置。load() 会用 clipz.cfg 覆盖同名键（写入 VALUES）。
 var dict DEFAULTS = dict_new()
+
+// clipz.cfg 解析出的覆盖值（按 DEFAULTS 的类型转换）。get() 优先取这里。
+var dict VALUES = dict_new()
+
+// resolve_root() 的结果缓存（诊断/测试用）。
+var string _root = ``
 
 function init_defaults() :
 {
@@ -22,8 +33,175 @@ function init_defaults() :
 
 init_defaults()
 
-// 读一个配置项；M0 只返回默认值。
+// ---------------------------------------------------------------------------
+// ROOT 解析（§5.1）
+// ---------------------------------------------------------------------------
+
+// 按优先级解析程序根目录：
+//   1. 环境变量 CLIPZ_HOME（非空）
+//   2. 命令行首参（args() 第 0 个，若是已存在目录）
+//   3. 默认 dir_current()
+function resolve_root() :
+{
+    var string env = env_get(`CLIPZ_HOME`)
+    if (str_len(env) > 0) {
+        return env
+    }
+    if (arg_count() > 0) {
+        var any a0 = list_get(args(), 0)
+        if (type_of(a0) == `string`) {
+            var string s = a0
+            if (str_len(s) > 0 && dir_exists(s) == 1) {
+                return s
+            }
+        }
+    }
+    return dir_current()
+}
+
+// 解析出的根目录（load() 之后有效；未 load 时即时解析）
+function root() :
+{
+    if (str_len(_root) > 0) {
+        return _root
+    }
+    return resolve_root()
+}
+
+// clipz.cfg 路径
+function config_path() :
+{
+    return root() + `/clipz.cfg`
+}
+
+// ---------------------------------------------------------------------------
+// 解析
+// ---------------------------------------------------------------------------
+
+// 按 DEFAULTS 里同名键的类型把字符串值转换成 int / bool / string。
+function _coerce(key, raw) :
+{
+    var any d = dict_get(DEFAULTS, key)
+    var string t = type_of(d)
+    var string v = str_trim(raw)
+    if (t == `int`) {
+        return str_to_int(v)
+    }
+    if (t == `bool`) {
+        var string lv = str_lower(v)
+        if (lv == `true` || lv == `1` || lv == `yes` || lv == `on`) {
+            return true
+        }
+        return false
+    }
+    return v
+}
+
+// 解析并应用一行 key=value；注释/空行/无等号/未知键均忽略。返回是否应用了一项。
+function _apply_line(line) :
+{
+    var string s = str_trim(line)
+    if (str_len(s) == 0) {
+        return 0
+    }
+    if (str_starts_with(s, `#`) == 1 || str_starts_with(s, `;`) == 1) {
+        return 0
+    }
+    var int eq = str_find(s, `=`)
+    if (eq <= 0) {
+        return 0
+    }
+    var string k = str_trim(str_sub(s, 0, eq))
+    var string v = str_trim(str_sub(s, eq + 1, str_len(s)))
+    if (str_len(k) == 0) {
+        return 0
+    }
+    if (dict_has(DEFAULTS, k) == false) {
+        return 0                       // 未知键忽略，避免污染配置
+    }
+    dict_set(VALUES, k, _coerce(k, v))
+    return 1
+}
+
+// 从文本内容解析所有行（供 load 与测试复用）。返回应用的项数。
+function parse_text(text) :
+{
+    var list lines = str_split(text, `\n`)
+    var int i = 0
+    var int n = 0
+    while (i < list_size(lines)) {
+        n = n + _apply_line(list_get(lines, i))
+        i = i + 1
+    }
+    return n
+}
+
+// ---------------------------------------------------------------------------
+// 加载
+// ---------------------------------------------------------------------------
+
+// 加载配置：解析 ROOT（root 参数非空则优先），读取 <ROOT>/clipz.cfg 覆盖默认值。
+// cfg 未给出 home 时把 ROOT 落到 home，使 store.init(``) 与 cfg 发现目录一致。
+// 返回 1（无论 cfg 是否存在）。
+function load(root) :
+{
+    var string base = ``
+    if (type_of(root) == `string`) {
+        base = root
+    }
+    if (str_len(base) == 0) {
+        base = resolve_root()
+    }
+    _root = base
+
+    var string cfgpath = base + `/clipz.cfg`
+    if (file_exists(cfgpath) == 1) {
+        parse_text(file_read(cfgpath))
+    }
+
+    // home 未被 cfg 显式覆盖（或覆盖为空）时，用解析出的 ROOT
+    var bool need_home = true
+    if (dict_has(VALUES, `home`) == true) {
+        var any hv = dict_get(VALUES, `home`)
+        if (type_of(hv) == `string` && str_len(hv) > 0) {
+            need_home = false
+        }
+    }
+    if (need_home) {
+        dict_set(VALUES, `home`, base)
+    }
+    return 1
+}
+
+// 清空 cfg 覆盖值（测试用：恢复到只有默认值的状态）
+function reset() :
+{
+    VALUES = dict_new()
+    _root  = ``
+    return 1
+}
+
+// ---------------------------------------------------------------------------
+// 读取
+// ---------------------------------------------------------------------------
+
+// 读一个配置项：优先返回 clipz.cfg 覆盖值，否则返回默认值。
 function get(key) :
 {
+    if (dict_has(VALUES, key) == true) {
+        return dict_get(VALUES, key)
+    }
     return dict_get(DEFAULTS, key)
+}
+
+// 某配置项的默认值（诊断/测试用）
+function default_of(key) :
+{
+    return dict_get(DEFAULTS, key)
+}
+
+// 某配置项是否被 clipz.cfg 覆盖
+function is_overridden(key) :
+{
+    return dict_has(VALUES, key)
 }

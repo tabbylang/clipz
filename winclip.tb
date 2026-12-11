@@ -161,3 +161,28 @@ function hotkey_wait(ms) :
     sleep(ms)
     return 0
 }
+
+// ---------------------------------------------------------------------------
+// 单实例（命名 mutex，§13）
+// ---------------------------------------------------------------------------
+// Windows 命名管道允许多实例共用同名，ipc_listen 无法探测重复启动；
+// 用命名 mutex（CreateMutexW + ERROR_ALREADY_EXISTS）才是 Windows 正确做法。
+
+// 占住以 name 派生的命名 mutex。
+// 返回: 1=本进程是首个（持有）实例, 0=已有活动实例, -1=出错/插件不可用
+function single_instance(name) :
+{
+    if (_loaded) {
+        return winclip_single_instance(name)
+    }
+    return -1
+}
+
+// 释放单实例 mutex（正常退出时调用；进程退出内核也会自动回收）
+function single_release() :
+{
+    if (_loaded) {
+        return winclip_single_release()
+    }
+    return 1
+}
