@@ -8,8 +8,8 @@
 //   B. panel 纯逻辑类型标注（始终运行）：base_name / files_title / row_kind /
 //      item_title / item_desc —— 列表「显示」的类型分流核心，无需窗口即可断言。
 //   C. 剪贴板图片/文件采集（clip_ok 时运行）：构造 2×2 BMP 走 clip_write_image →
-//      clip_format → poll_once 实机采集，验证内容寻址落盘与去重；CF_HDROP 文件往返；
-//      采集开关关闭时不入库。剪贴板不可访问（无人值守终端）则整层 SKIP。
+//      clip_format → poll_once 实机采集，验证内容寻址落盘与去重（扩展名由后端 ext 决定）；
+//      文件路径往返；采集开关关闭时不入库。剪贴板不可访问（无人值守终端）则整层 SKIP。
 //
 // 富文本的实机采集需要往剪贴板写 HTML Format / RTF（本插件未提供写接口），故不做
 // 实机用例；rich 的存储/标注/回填降级已由 A、B 两层确定性覆盖。
@@ -225,7 +225,7 @@ if (clip_ok) {
     watcher.clear_self_write()
     watcher.start()
 
-    section(`剪贴板图片采集（CF_DIB 往返 + 内容寻址）`)
+    section(`剪贴板图片采集（图片往返 + 内容寻址）`)
     var string bmp_path = root + `/t.bmp`
     file_write_stream(bmp_path, hexstr_to_stream(bmp_hex()))
     var int wr = clip.clip_write_image(bmp_path)
@@ -236,7 +236,7 @@ if (clip_ok) {
     var dict rimg = store.get_row(imgid)
     check(dict_get(rimg, `kind`) == `image`, `图片记录 kind=image`)
     var string irel = dict_get(rimg, `blob_path`)
-    check(str_len(irel) == 68 && str_ends_with(irel, `.bmp`), `blob_path 为内容寻址 <64hex>.bmp（实际 ${str_len(irel)}）`)
+    check(str_len(irel) == 68 && (str_ends_with(irel, `.bmp`) || str_ends_with(irel, `.png`)), `blob_path 为内容寻址 <64hex>.<图片格式 bmp/png>（实际 ${irel}）`)
     var string iabs = store.blob_path(irel)
     check(file_exists(iabs) == 1, `图片 blob 已落盘`)
     check(file_size(iabs) > 0, `图片 blob 非空`)
@@ -248,7 +248,7 @@ if (clip_ok) {
     check(imgid2 == imgid, `相同图片再次采集 → 复用同 id（内容寻址去重）`)
     check(store.count() == cnt_img, `图片去重后总数不变`)
 
-    section(`剪贴板文件采集（CF_HDROP 往返）`)
+    section(`剪贴板文件采集（文件路径往返）`)
     var string f1 = root + `/tf1.txt`
     var string f2 = root + `/tf2.txt`
     file_write(f1, `a`)

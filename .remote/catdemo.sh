@@ -1,0 +1,7 @@
+echo "=== demo/CMakeLists.txt ==="
+cat "$HOME/Tabby/src/plugins/demo/CMakeLists.txt"
+echo "=== demo/demo.c ==="
+cat "$HOME/Tabby/src/plugins/demo/demo.c"
+echo "=== gui/CMakeLists.txt (framework linking ref) ==="
+cat "$HOME/Tabby/src/plugins/gui/CMakeLists.txt"
+echo "=== DONE ==="

@@ -5,7 +5,7 @@
 // 系统托盘、单实例能力的**唯一入口**：API 签名与语义平台无关，上层不感知任何平台细节。
 // 真正的平台实现由「后端插件」提供，它们导出**统一的 clipz_\* 符号**：
 //   · Windows: winclip.dll   (plugins/winclip/winclip.c,  Win32)
-//   · macOS:   macclip.dylib (plugins/macclip/macclip.m,  Cocoa) —— 后续里程碑
+//   · macOS:   macclip.dylib (plugins/macclip/macclip.m,  Cocoa) —— M9 已交付
 // 因为两个后端符号同名，本模块每个 API 只写一遍、无平台分支；平台差异只体现在
 // 「加载哪个后端二进制」这一处（plugin_load 按平台自动匹配 .dll / .dylib）。
 //
@@ -14,14 +14,15 @@
 //     符号并校验 arity；不能用变量（如 config.get(`backend`) 的值）作参数。
 //   · 表达式位置的 plugin_load 是「在不在」探测：命中返回 1、未命中返回 0，**不抛错**。
 //   · config.backend 非空时只尝试该候选（强制指定，调试用）；为空则自动探测。
-//   · 说明：macclip 后端在阶段2 实现前不存在，故 Windows 上编译会对 `macclip` 候选
-//     打印一条 not-found 警告（不计入错误数），属预期；届时补齐 macclip.dylib 即消失。
+//   · 说明：macclip 后端已交付（macOS 产出 macclip.dylib，M9）。在 Windows 上编译仍会对
+//     `macclip` 候选打印一条 not-found 警告——Windows 需要 `.dll` 而 mac 产物是 `.dylib`，
+//     天然缺席（不计入错误数），属预期：一个平台只命中一个后端。
 //
 // 与旧 winclip.tb 的差异（平台中立化）：
 //   · 调用统一 clipz_\* 符号，不再绑定 winclip_\* 平台前缀；
 //   · 热键注册**只暴露字符串式** hotkey_register_str(combo)；mods/vk 等平台键码与
 //     MOD_\* 常量下沉到后端内部（Win32 后端解析 combo→MOD_\*+vk），上层不再见到；
-//   · clip_save_image 返回 dict 增加 `ext`（后端决定的图片落盘扩展名，Win=bmp）。
+//   · clip_save_image 返回 dict 增加 `ext`（后端决定的图片落盘扩展名，Win=bmp / mac=png）。
 
 use config
 
