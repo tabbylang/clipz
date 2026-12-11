@@ -1,16 +1,16 @@
-// test_tray.tb — 系统托盘验收测试
-// 见 docs/设计文档.md §4（winclip 托盘入口）、§7.2（托盘复显/退出）。
+﻿// test_tray.tb — 系统托盘验收测试
+// 见 docs/设计文档.md §4（clip 托盘入口）、§7.2（托盘复显/退出）。
 //
 // 分层：
 //   A. 纯逻辑（始终运行）：tray._dispatch 事件码路由、运行标志、处理器注册。
-//   B. 插件托盘（依赖 winclip + Windows shell，环境自适应）：
+//   B. 插件托盘（依赖 clip + Windows shell，环境自适应）：
 //      · tray_add 创建隐藏窗口 + 通知图标；tray_wait 无点击时超时返回 0；tray_remove 清理。
 //      · tray.create()/wait_once()/is_created() 封装一致。
 //
 // 菜单实际点击（打开面板/退出）需交互式桌面手动验证；此处只验证泵与事件码通路。
 
 use config
-use winclip
+use clip
 use tray
 
 // ---------------------------------------------------------------------------
@@ -72,15 +72,15 @@ check(tray.is_running() == false, `stop 后未运行`)
 // B. 插件托盘（环境自适应）
 // ---------------------------------------------------------------------------
 
-section(`winclip 托盘：add / wait 超时 / remove`)
-if (winclip.available()) {
+section(`clip 托盘：add / wait 超时 / remove`)
+if (clip.available()) {
     // 直接调插件：创建托盘图标（会短暂出现在通知区域，测试结束即移除）
-    var int added = winclip.tray_add(`ClipZ 测试`, `打开面板`, `退出`)
+    var int added = clip.tray_add(`ClipZ 测试`, `打开面板`, `退出`)
     if (added == 1) {
         check(true, `tray_add 创建通知图标成功`)
-        check(winclip.tray_wait(20) == 0, `无点击时 tray_wait(20) 超时返回 0`)
-        check(winclip.tray_remove() == 1, `tray_remove 清理返回 1`)
-        check(winclip.tray_remove() == 1, `重复 tray_remove 幂等返回 1`)
+        check(clip.tray_wait(20) == 0, `无点击时 tray_wait(20) 超时返回 0`)
+        check(clip.tray_remove() == 1, `tray_remove 清理返回 1`)
+        check(clip.tray_remove() == 1, `重复 tray_remove 幂等返回 1`)
     } else {
         skip(`Shell_NotifyIcon 不可用（无交互 shell/通知区域），跳过托盘图标用例`)
     }
@@ -90,12 +90,12 @@ if (winclip.available()) {
     if (r == 1) {
         check(tray.is_created() == true, `create 后 is_created 为真`)
         check(tray.wait_once(20) == 0, `wait_once 无事件超时返回 0`)
-        winclip.tray_remove()
+        clip.tray_remove()
     } else {
         skip(`托盘图标创建失败（环境限制），跳过封装用例`)
     }
 } else {
-    skip(`winclip 插件不可用，跳过托盘插件用例`)
+    skip(`clip 插件不可用，跳过托盘插件用例`)
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 // tray.tb — 系统托盘 emit 任务
-// 见 docs/设计文档.md §4（winclip 托盘入口）、§7.2（隐藏而非退出、托盘复显）
+// 见 docs/设计文档.md §4（clip 托盘入口）、§7.2（隐藏而非退出、托盘复显）
 //
 // 托盘图标 + 右键菜单（打开面板 / 退出）。窗口与其消息泵必须在同一线程
 // （回调消息投递到窗口所在线程队列，同热键约束 §4.5），故 register 与 wait 都在
@@ -13,7 +13,7 @@
 // 在任务线程执行，避免跨线程销毁窗口。
 
 use config
-use winclip
+use clip
 use gui
 
 // ---------------------------------------------------------------------------
@@ -54,7 +54,7 @@ function set_quit_handler(name) :
 // 创建托盘窗口并添加图标（在本任务线程）。返回 1=成功, 0=失败。
 function create() :
 {
-    var int r = winclip.tray_add(_tooltip, _open_text, _exit_text)
+    var int r = clip.tray_add(_tooltip, _open_text, _exit_text)
     _created = (r == 1)
     return r
 }
@@ -89,7 +89,7 @@ function _dispatch(e) :
 //   超时(0)  → 返回 0
 function wait_once(ms) :
 {
-    var int e = winclip.tray_wait(ms)
+    var int e = clip.tray_wait(ms)
     if (e > 0) {
         return _dispatch(e)
     }
@@ -144,5 +144,5 @@ body:
     while (_running) {
         wait_once(_wait_ms)
     }
-    winclip.tray_remove()
+    clip.tray_remove()
 }

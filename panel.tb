@@ -6,7 +6,7 @@
 //     · 「隐藏面板」采用 §7.2 推荐做法：gui.destroy 窗口 + 下次热键命中时重建，
 //       无残留状态；面板构建封装为 build()/build_and_show()。
 //     · M5：双击/回车「回填剪贴板」（F9）——on_item_click（listbox submit）/ 搜索框回车
-//       取该行完整文本 → watcher.mark_self_write（防监视自激，§10.3）→ winclip.clip_write
+//       取该行完整文本 → watcher.mark_self_write（防监视自激，§10.3）→ clip.clip_write
 //       → hide_panel；热键命中经 gui.post(panel.toggle_panel) 唤起/隐藏（show_panel 为 build_and_show
 //       的单参包装）。状态条热键文本取自 hotkey.display_text()。
 //     · 交互修正：单击/方向键「仅选中」不回填（listbox 不绑 command），使 Delete 键 /「删除选中」
@@ -19,7 +19,7 @@ use gui
 use config
 use store
 use watcher
-use winclip
+use clip
 use hotkey
 
 // ---------------------------------------------------------------------------
@@ -534,7 +534,7 @@ function set_query(q) :
 // 把 id 对应记录按类型回填到系统剪贴板，随后隐藏面板。
 // 顺序严格：先置自写标记（防监视任务把本次回填再次入库，§10.3），再写剪贴板，最后 hide_panel
 // 让用户回到原应用粘贴。分流：
-//   · image → 写回 BMP 为 CF_DIB/CF_BITMAP（mark 用记录里存的图片字节 hash）；
+//   · image → 交后端写回剪贴板图片（Win: BMP→CF_DIB/CF_BITMAP；mark 用记录里存的图片字节 hash）；
 //   · files → 写回 CF_HDROP（mark 用路径列表 hash）；
 //   · text / rich → 仅写纯文本 CF_UNICODETEXT（富文本按用户偏好降级为纯文本）。
 // 成功返回 1，无内容/记录不存在/图片文件缺失返回 0。
@@ -561,7 +561,7 @@ function refill(id) :
             return 0
         }
         watcher.mark_self_write_key(hash)
-        winclip.clip_write_image(abs)
+        clip.clip_write_image(abs)
         hide_panel()
         return 1
     }
@@ -570,7 +570,7 @@ function refill(id) :
             return 0
         }
         watcher.mark_self_write_key(hash)
-        winclip.clip_write_files(content)
+        clip.clip_write_files(content)
         hide_panel()
         return 1
     }
@@ -579,7 +579,7 @@ function refill(id) :
         return 0
     }
     watcher.mark_self_write(content)
-    winclip.clip_write(content)
+    clip.clip_write(content)
     hide_panel()
     return 1
 }

@@ -1,7 +1,7 @@
-// test_watcher.tb — M3 验收测试
+﻿// test_watcher.tb — M3 验收测试
 // 见 docs/设计文档.md §14 M3：在别的应用复制文本，DB 出现新记录，窗口标题正确。
 //
-// 无法自动化「切换到别的应用手工复制」，故用 winclip.clip_write 模拟外部复制：
+// 无法自动化「切换到别的应用手工复制」，故用 clip.clip_write 模拟外部复制：
 // 关键区别在于——外部复制不会调用 watcher.mark_self_write，因此监视任务应当入库；
 // 而本程序回填会先 mark_self_write，监视任务应识别并跳过（防自激，§10.3）。
 //
@@ -12,7 +12,7 @@
 // 只跑与剪贴板无关的逻辑用例。请在真实桌面上运行以完成完整验收。
 
 use store
-use winclip
+use clip
 use watcher
 
 // ---------------------------------------------------------------------------
@@ -69,8 +69,8 @@ function cell(rows, i, key) :
 print(`=== watcher M3 验收测试 ===`)
 
 section(`前置条件`)
-var bool plugin_ok = winclip.available()
-check(plugin_ok, `winclip 插件已加载`)
+var bool plugin_ok = clip.available()
+check(plugin_ok, `clip 插件已加载`)
 
 var string root = dir_current() + `/_watchertest`
 dir_create(root)
@@ -83,8 +83,8 @@ check(store.count() == 0, `清空后 count() == 0`)
 var bool clip_ok = false
 if (plugin_ok) {
     var string probe = `__clipz_probe__`
-    var int pw = winclip.clip_write(probe)
-    var string prb = winclip.clip_read()
+    var int pw = clip.clip_write(probe)
+    var string prb = clip.clip_read()
     clip_ok = (pw == 1 && prb == probe)
 }
 if (clip_ok) {
@@ -128,7 +128,7 @@ if (clip_ok) {
 
     section(`外部复制采集`)
     var string ext1 = `ClipZ M3 测试 你好世界 🎉`
-    winclip.clip_write(ext1)               // 模拟「别的应用」复制：不 mark_self_write
+    clip.clip_write(ext1)               // 模拟「别的应用」复制：不 mark_self_write
     var int id1 = watcher.poll_once()
     check(id1 > 0, `poll_once 采集到新记录`)
     check(store.count() == 1, `入库后总数 == 1`)
@@ -151,7 +151,7 @@ if (clip_ok) {
 
     section(`第二次外部复制`)
     var string ext2 = `第二条外部内容 second clip`
-    winclip.clip_write(ext2)
+    clip.clip_write(ext2)
     var int id2 = watcher.poll_once()
     check(id2 > 0, `采集到第二条记录`)
     check(store.count() == 2, `总数 == 2`)
@@ -160,7 +160,7 @@ if (clip_ok) {
     section(`防自激（回填不被记录）`)
     var string selftext = `本程序回填的内容 self-write`
     watcher.mark_self_write(selftext)      // 回填前打自写标记
-    winclip.clip_write(selftext)           // 模拟回填：写回剪贴板（会推高序列号）
+    clip.clip_write(selftext)           // 模拟回填：写回剪贴板（会推高序列号）
     var int id_self = watcher.poll_once()
     check(id_self == 0, `命中自写标记 → 不入库（poll_once 返回 0）`)
     check(store.count() == 2, `总数仍为 2（自激被拦截）`)
@@ -170,9 +170,9 @@ if (clip_ok) {
     store.clear()
     watcher.start()                        // 重置基线，避免残留序列号影响
     var string dup = `重复内容 dedup`
-    winclip.clip_write(dup)
+    clip.clip_write(dup)
     var int d1 = watcher.poll_once()
-    winclip.clip_write(dup)                // 再次写入相同内容，序列号变化
+    clip.clip_write(dup)                // 再次写入相同内容，序列号变化
     var int d2 = watcher.poll_once()
     check(d1 > 0 && d2 == d1, `相同内容复用同一 id`)
     check(store.count() == 1, `去重后总数 == 1`)

@@ -1,8 +1,8 @@
 // hotkey.tb — 全局热键 emit 任务
 // 见 docs/设计文档.md §4.5、§10.2、§12
 //
-// M5：注册全局热键（先试主热键 Win+C，失败自动回退 hotkey_fallback，默认 Ctrl+Alt+V）
-//     → 常驻 wait 循环（winclip 插件在 blocking 区泵消息，释放解释器锁，不冻 GUI）
+// M5：注册全局热键（先试主热键 hotkey，默认 Ctrl+Shift+C；失败自动回退 hotkey_fallback，默认 Ctrl+Alt+V）
+//     → 常驻 wait 循环（clip 后端插件在 blocking 区泵消息，释放解释器锁，不冻 GUI）
 //     → 命中即 gui.post(show_panel) 把「构建/置顶面板」排到主线程。
 //
 // 运行模型：`emit hotkey.run()` 起一个后台任务（thread_set_background）。
@@ -12,7 +12,7 @@
 //   · register()/wait_once() 抽为独立函数，便于测试单步驱动（无需真起后台任务）。
 
 use config
-use winclip
+use clip
 use gui
 
 // ---------------------------------------------------------------------------
@@ -79,12 +79,12 @@ function active_combo() :
 function register() :
 {
     var string primary = config.get(`hotkey`)
-    if (winclip.hotkey_register_str(primary) == 1) {
+    if (clip.hotkey_register_str(primary) == 1) {
         _active_combo = primary
         return _active_combo
     }
     var string fb = config.get(`hotkey_fallback`)
-    if (str_len(fb) > 0 && winclip.hotkey_register_str(fb) == 1) {
+    if (str_len(fb) > 0 && clip.hotkey_register_str(fb) == 1) {
         _active_combo = fb
         return _active_combo
     }
@@ -116,10 +116,10 @@ function _fire_show() :
 //   命中(1)  → _fire_show()，返回 1
 //   退出(-1) → 置 _running=false，返回 -1
 //   超时(0)  → 返回 0
-// 抽为独立函数便于测试；插件不可用时 winclip.hotkey_wait 降级为 sleep+超时。
+// 抽为独立函数便于测试；插件不可用时 clip.hotkey_wait 降级为 sleep+超时。
 function wait_once(ms) :
 {
-    var int hit = winclip.hotkey_wait(ms)
+    var int hit = clip.hotkey_wait(ms)
     if (hit == 1) {
         _fire_show()
         return 1
@@ -159,7 +159,7 @@ function is_running() :
 function shutdown() :
 {
     _running = false
-    winclip.hotkey_unregister()
+    clip.hotkey_unregister()
     return 1
 }
 
@@ -178,5 +178,5 @@ body:
     while (_running) {
         wait_once(_wait_ms)
     }
-    winclip.hotkey_unregister()
+    clip.hotkey_unregister()
 }

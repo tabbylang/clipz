@@ -12,5 +12,5 @@ mod=watcher
 mod=hotkey
 mod=tray
 mod=panel
-mod=winclip
+mod=clip
 dep=gui

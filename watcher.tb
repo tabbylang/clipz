@@ -10,7 +10,7 @@
 // 采集到的新记录可选地经 gui.post 通知主线程刷新列表（set_record_handler 注册后生效）。
 
 use config
-use winclip
+use clip
 use store
 use gui
 
@@ -122,7 +122,7 @@ function _notify(id) :
 // kind 为 `text` 或 `rich`（富文本仅标注，内容仍是纯文本，回填也只写纯文本）。
 function _capture_text(kind) :
 {
-    var string txt = winclip.clip_read()
+    var string txt = clip.clip_read()
     if (str_len(txt) == 0) {
         return 0
     }
@@ -130,8 +130,8 @@ function _capture_text(kind) :
         return 0
     }
     // 采集时机：读到内容后立即取来源窗口，早于任何 GUI 唤起（§4.4）
-    var string title = winclip.owner_title()
-    var string proc  = winclip.owner_proc()
+    var string title = clip.owner_title()
+    var string proc  = clip.owner_proc()
     var int id = store.record(txt, title, proc, timestamp_ms(), kind)
     return _notify(id)
 }
@@ -140,7 +140,7 @@ function _capture_text(kind) :
 // 去重指纹 = hash_of(paths)，与 panel 回填时的自写标记一致。
 function _capture_files() :
 {
-    var string paths = winclip.clip_read_files()
+    var string paths = clip.clip_read_files()
     if (str_len(paths) == 0) {
         return 0
     }
@@ -148,20 +148,23 @@ function _capture_files() :
     if (is_self_write_key(key)) {
         return 0
     }
-    var string title = winclip.owner_title()
-    var string proc  = winclip.owner_proc()
+    var string title = clip.owner_title()
+    var string proc  = clip.owner_proc()
     var int id = store.record(paths, title, proc, timestamp_ms(), `files`, ``, key)
     return _notify(id)
 }
 
-// 采集图片（CF_DIB/CF_BITMAP）：插件把图片存成临时 BMP → 读回字节算 SHA-256 →
-// 命中自写标记则丢弃；否则以 <hash>.bmp 内容寻址落到 data/blobs（天然去重），
-// content 存展示用标题（图片 W×H），blob_path 存相对文件名，去重指纹 = 图片字节 hash。
+// 采集图片：后端插件把剪贴板图片存成临时文件（格式由后端决定，Win=BMP）→ 读回
+// 字节算 SHA-256 → 命中自写标记则丢弃；否则以 <hash>.<ext> 内容寻址落到 data/blobs
+// （天然去重，ext 取自后端返回，格式中立），content 存展示用标题（图片 W×H），
+// blob_path 存相对文件名，去重指纹 = 图片字节 hash。
 function _capture_image() :
 {
     var string blobs = store.blobs_dir()
-    var string tmp   = blobs + `/_cap.bmp`
-    var any r = winclip.clip_save_image(tmp)
+    // _cap.img 是内部临时文件（读回字节后立即删除），扩展名与落盘格式无关；
+    // 后端把原生格式字节写到此路径，真正持久化的 blob 名用返回的 ext 拼接。
+    var string tmp   = blobs + `/_cap.img`
+    var any r = clip.clip_save_image(tmp)
     if (type_of(r) != `dict`) {
         if (file_exists(tmp) == 1) { file_delete(tmp) }
         return 0
@@ -177,7 +180,14 @@ function _capture_image() :
         file_delete(tmp)
         return 0
     }
-    var string rel = key + `.bmp`
+    // blob 扩展名取自后端返回的 ext（格式中立：Win=bmp，其它后端可不同），
+    // 不写死；缺省回退 bmp 保证既有 blob 命名兼容、Windows 行为不变。
+    var string ext = `bmp`
+    var any ev = dict_get(r, `ext`)
+    if (type_of(ev) == `string` && str_len(ev) > 0) {
+        ext = ev
+    }
+    var string rel = key + `.` + ext
     var string final = blobs + `/` + rel
     if (file_exists(final) == 0) {
         file_write_stream(final, data)
@@ -192,8 +202,8 @@ function _capture_image() :
     if (type_of(hv) == `int`) { h = hv }
     var string caption = `图片 ` + int_to_str(w) + `×` + int_to_str(h)
 
-    var string title = winclip.owner_title()
-    var string proc  = winclip.owner_proc()
+    var string title = clip.owner_title()
+    var string proc  = clip.owner_proc()
     var int id = store.record(caption, title, proc, timestamp_ms(), `image`, rel, key)
     return _notify(id)
 }
@@ -201,20 +211,20 @@ function _capture_image() :
 // 处理一次剪贴板状态：
 //   序列号未变 → 直接返回 0；
 //   序列号变化 → 先推进 _last_seq（消费掉这次变化，避免重复处理），再按格式分流：
-//     · winclip.clip_format() 探测 files / image / rich / text / 无；
+//     · clip.clip_format() 探测 files / image / rich / text / 无；
 //     · 无（``）→ 跳过；
 //     · image/files 受对应采集开关控制；rich 关闭时退化为 text；
 //     · 各采集函数内部处理自写标记（防自激）与来源窗口采集。
 // 返回：新入库/复用的 id（>0），或未入库时的 0。
 function poll_once() :
 {
-    var int seq = winclip.clip_seq()
+    var int seq = clip.clip_seq()
     if (seq == _last_seq) {
         return 0
     }
     _last_seq = seq
 
-    var string fmt = winclip.clip_format()
+    var string fmt = clip.clip_format()
     if (str_len(fmt) == 0) {
         return 0
     }
@@ -252,7 +262,7 @@ function start() :
     _cap_image = _cfg_bool(`capture_image`, true)
     _cap_files = _cfg_bool(`capture_files`, true)
     _cap_rich  = _cfg_bool(`capture_rich`, true)
-    _last_seq = winclip.clip_seq()
+    _last_seq = clip.clip_seq()
     _running  = true
     return 1
 }

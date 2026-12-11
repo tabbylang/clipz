@@ -1,4 +1,4 @@
-// test_formats.tb — 非文本格式（图片 / 文件 / 富文本）验收测试
+﻿// test_formats.tb — 非文本格式（图片 / 文件 / 富文本）验收测试
 // 见 docs/设计文档.md §14（M7 扩展）：图片落盘 data/blobs、文件记录 CF_HDROP 路径、
 // 富文本按纯文本采集并在列表标注；双击原样回填。
 //
@@ -16,7 +16,7 @@
 
 use config
 use store
-use winclip
+use clip
 use watcher
 use panel
 
@@ -85,8 +85,8 @@ function bmp_hex() :
 print(`=== formats（图片/文件/富文本）验收测试 ===`)
 
 section(`前置条件`)
-var bool plugin_ok = winclip.available()
-check(plugin_ok, `winclip 插件已加载`)
+var bool plugin_ok = clip.available()
+check(plugin_ok, `clip 插件已加载`)
 
 var string root = dir_current() + `/_formattest`
 dir_create(root)
@@ -99,8 +99,8 @@ store.clear()
 var bool clip_ok = false
 if (plugin_ok) {
     var string probe = `__clipz_fmt_probe__`
-    var int pw = winclip.clip_write(probe)
-    var string prb = winclip.clip_read()
+    var int pw = clip.clip_write(probe)
+    var string prb = clip.clip_read()
     clip_ok = (pw == 1 && prb == probe)
 }
 if (clip_ok) {
@@ -228,9 +228,9 @@ if (clip_ok) {
     section(`剪贴板图片采集（CF_DIB 往返 + 内容寻址）`)
     var string bmp_path = root + `/t.bmp`
     file_write_stream(bmp_path, hexstr_to_stream(bmp_hex()))
-    var int wr = winclip.clip_write_image(bmp_path)
+    var int wr = clip.clip_write_image(bmp_path)
     check(wr == 1, `clip_write_image 返回 1`)
-    check(winclip.clip_format() == `image`, `clip_format 探测为 image`)
+    check(clip.clip_format() == `image`, `clip_format 探测为 image`)
     var int imgid = watcher.poll_once()
     check(imgid > 0, `poll_once 采集到图片记录`)
     var dict rimg = store.get_row(imgid)
@@ -243,7 +243,7 @@ if (clip_ok) {
     check(str_starts_with(dict_get(rimg, `content`), `图片 `), `图片 content 为尺寸标题`)
 
     var int cnt_img = store.count()
-    winclip.clip_write_image(bmp_path)              // 再写同一图片，序列号变化
+    clip.clip_write_image(bmp_path)              // 再写同一图片，序列号变化
     var int imgid2 = watcher.poll_once()
     check(imgid2 == imgid, `相同图片再次采集 → 复用同 id（内容寻址去重）`)
     check(store.count() == cnt_img, `图片去重后总数不变`)
@@ -254,9 +254,9 @@ if (clip_ok) {
     file_write(f1, `a`)
     file_write(f2, `b`)
     var string fpaths = f1 + `\n` + f2
-    var int wf = winclip.clip_write_files(fpaths)
+    var int wf = clip.clip_write_files(fpaths)
     check(wf == 1, `clip_write_files 返回 1`)
-    check(winclip.clip_format() == `files`, `clip_format 探测为 files`)
+    check(clip.clip_format() == `files`, `clip_format 探测为 files`)
     var int fid = watcher.poll_once()
     check(fid > 0, `poll_once 采集到文件记录`)
     var dict rf = store.get_row(fid)
@@ -268,13 +268,13 @@ if (clip_ok) {
     section(`回填防自激（写回剪贴板不被再次记录，§10.3）`)
     // 图片：用记录里存的字节 hash 标记自写 → 写回同一图片 → poll_once 应识别并跳过
     watcher.mark_self_write_key(dict_get(rimg, `hash`))
-    winclip.clip_write_image(store.blob_path(irel))
+    clip.clip_write_image(store.blob_path(irel))
     var int img_self = watcher.poll_once()
     check(img_self == 0, `图片回填命中自写标记 → 不再入库`)
     watcher.clear_self_write()
     // 文件：用记录里存的路径 hash 标记自写 → 写回同一路径列表 → poll_once 应跳过
     watcher.mark_self_write_key(dict_get(rf, `hash`))
-    winclip.clip_write_files(dict_get(rf, `content`))
+    clip.clip_write_files(dict_get(rf, `content`))
     var int f_self = watcher.poll_once()
     check(f_self == 0, `文件回填命中自写标记 → 不再入库`)
     watcher.clear_self_write()
@@ -283,7 +283,7 @@ if (clip_ok) {
     config.parse_text(`capture_files=false`)
     watcher.start()                                 // 重新读取开关（基线推进到当前序列号）
     var int cnt_off = store.count()
-    winclip.clip_write_files(fpaths)                // 序列号变化
+    clip.clip_write_files(fpaths)                // 序列号变化
     var int fid_off = watcher.poll_once()
     check(fid_off == 0, `capture_files=false 时文件不采集`)
     check(store.count() == cnt_off, `关闭开关后总数不变`)

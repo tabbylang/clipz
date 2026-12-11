@@ -1,10 +1,10 @@
-// test_hotkey.tb — M5 验收测试
+﻿// test_hotkey.tb — M5 验收测试
 // 见 docs/设计文档.md §14 M5：hotkey.tb + Win+C（带回退）+ 单击回填。
 //     验收「任意应用前台按热键唤起；单击条目后到别处粘贴得到该内容」。
 //
 // 分三层：
 //   A. 纯逻辑（始终运行）：热键文本美化 pretty、状态条文本 display_text、退出标志。
-//   B. 热键注册/等待（依赖 winclip 插件 + OS，环境自适应）：register() 主热键→回退、
+//   B. 热键注册/等待（依赖 clip 插件 + OS，环境自适应）：register() 主热键→回退、
 //      active_combo/display_text 一致性、wait_once() 无按键时超时返回 0。
 //   C. 面板回填（F9，offscreen GUI 可用时运行）：
 //      · refill(id)/on_item_click 的行号→id 路由正确（借 watcher.is_self_write 反证取到了正确内容）；
@@ -19,7 +19,7 @@ use gui
 use config
 use store
 use watcher
-use winclip
+use clip
 use hotkey
 use panel
 
@@ -79,11 +79,11 @@ panel.on_quit(dict_new())
 check(panel.quit_requested() == true, `on_quit 后置退出标志`)
 
 // ---------------------------------------------------------------------------
-// B. 热键注册 / 等待（依赖 winclip 插件 + OS，环境自适应）
+// B. 热键注册 / 等待（依赖 clip 插件 + OS，环境自适应）
 // ---------------------------------------------------------------------------
 
 section(`hotkey.register 主热键 → 回退`)
-if (winclip.available()) {
+if (clip.available()) {
     var string combo = hotkey.register()
     if (str_len(combo) > 0) {
         print(`  实际生效热键：${combo}（${hotkey.display_text()}）`)
@@ -105,7 +105,7 @@ if (winclip.available()) {
     hotkey.shutdown()
     check(hotkey.is_running() == false, `shutdown 后停止运行`)
 } else {
-    skip(`winclip 插件不可用，跳过热键注册/等待用例`)
+    skip(`clip 插件不可用，跳过热键注册/等待用例`)
 }
 
 // ---------------------------------------------------------------------------
@@ -130,11 +130,11 @@ try {
 
 // 探测真实剪贴板是否可读写（带重试：锁定可能是瞬时的）
 var bool clip_ok = false
-if (winclip.available()) {
+if (clip.available()) {
     var int t = 0
     while (t < 50 && !clip_ok) {
         var string probe_txt = `__clipz_probe_${t}__`
-        if (winclip.clip_write(probe_txt) == 1 && winclip.clip_read() == probe_txt) {
+        if (clip.clip_write(probe_txt) == 1 && clip.clip_read() == probe_txt) {
             clip_ok = true
         }
         t = t + 1
@@ -212,7 +212,7 @@ if (gui_ok) {
         gui.update(0)
         watcher.clear_self_write()
         panel.refill(id_b)
-        check(winclip.clip_read() == `beta 你好世界`, `回填后系统剪贴板内容 == 记录文本`)
+        check(clip.clip_read() == `beta 你好世界`, `回填后系统剪贴板内容 == 记录文本`)
     } else {
         skip(`真实剪贴板不可读写（自动化终端限制），跳过写回验证`)
     }

@@ -1,24 +1,24 @@
 // winclip.c — Tabby native plugin for Windows clipboard & hotkey operations.
 //
 // Provides:
-//   winclip_clip_seq()           -> int   (GetClipboardSequenceNumber)
-//   winclip_clip_read()          -> string (CF_UNICODETEXT as UTF-8)
-//   winclip_clip_write(s)        -> int   (write UTF-8 string to clipboard)
-//   winclip_clip_format()        -> string(files|image|rich|text|"")
-//   winclip_clip_save_image(p)   -> dict  (save clipboard image to BMP; ok/width/height/bytes)
-//   winclip_clip_write_image(p)  -> int   (put a BMP file back as CF_DIB/CF_BITMAP)
-//   winclip_clip_read_files()    -> string(CF_HDROP paths joined by '\n')
-//   winclip_clip_write_files(s)  -> int   (write '\n'-joined paths back as CF_HDROP)
-//   winclip_owner_title()        -> string (clipboard owner window title)
-//   winclip_owner_proc()         -> string (owner process executable name)
-//   winclip_hotkey_register(m,v) -> int   (RegisterHotKey, 1=ok 0=fail)
-//   winclip_hotkey_unregister()  -> int   (UnregisterHotKey)
-//   winclip_hotkey_wait(ms)      -> int   (1=hit, 0=timeout, -1=exit)
-//   winclip_single_instance(n)   -> int   (named mutex: 1=first, 0=already running, -1=err)
-//   winclip_single_release()     -> int   (release single-instance mutex)
-//   winclip_tray_add(tip,open,exit)-> int (Shell_NotifyIcon + popup menu, 1=ok)
-//   winclip_tray_wait(ms)        -> int   (1=open panel, 2=exit, 0=timeout, -1=quit)
-//   winclip_tray_remove()        -> int   (remove tray icon; same thread as add)
+//   clipz_clip_seq()           -> int   (GetClipboardSequenceNumber)
+//   clipz_clip_read()          -> string (CF_UNICODETEXT as UTF-8)
+//   clipz_clip_write(s)        -> int   (write UTF-8 string to clipboard)
+//   clipz_clip_format()        -> string(files|image|rich|text|"")
+//   clipz_clip_save_image(p)   -> dict  (save clipboard image to BMP; ok/width/height/bytes/ext)
+//   clipz_clip_write_image(p)  -> int   (put a BMP file back as CF_DIB/CF_BITMAP)
+//   clipz_clip_read_files()    -> string(CF_HDROP paths joined by '\n')
+//   clipz_clip_write_files(s)  -> int   (write '\n'-joined paths back as CF_HDROP)
+//   clipz_owner_title()        -> string (clipboard owner window title)
+//   clipz_owner_proc()         -> string (owner process executable name)
+//   clipz_hotkey_register_str(s)-> int  (parse combo str -> RegisterHotKey, 1=ok 0=fail)
+//   clipz_hotkey_unregister()  -> int   (UnregisterHotKey)
+//   clipz_hotkey_wait(ms)      -> int   (1=hit, 0=timeout, -1=exit)
+//   clipz_single_instance(n)   -> int   (named mutex: 1=first, 0=already running, -1=err)
+//   clipz_single_release()     -> int   (release single-instance mutex)
+//   clipz_tray_add(tip,open,exit)-> int (Shell_NotifyIcon + popup menu, 1=ok)
+//   clipz_tray_wait(ms)        -> int   (1=open panel, 2=exit, 0=timeout, -1=quit)
+//   clipz_tray_remove()        -> int   (remove tray icon; same thread as add)
 //
 // Build: cmake -B build; cmake --build build --config Release
 // Output: winclip.dll -> copy to <project>/plugins/
@@ -89,9 +89,9 @@ static HWND ensure_clip_window(void)
 // Clipboard operations
 // ---------------------------------------------------------------------------
 
-// winclip_clip_seq() -> int
+// clipz_clip_seq() -> int
 // Returns GetClipboardSequenceNumber(); 0 if unavailable.
-static void winclip_clip_seq(TbCtx* ctx)
+static void clipz_clip_seq(TbCtx* ctx)
 {
 #ifdef _WIN32
     DWORD seq = GetClipboardSequenceNumber();
@@ -117,8 +117,8 @@ static int open_clipboard_retry(HWND hwnd)
     return -(int)lastErr;  // Return negative error code
 }
 
-// winclip_clip_debug() -> dict with clipboard state info
-static void winclip_clip_debug(TbCtx* ctx)
+// clipz_clip_debug() -> dict with clipboard state info
+static void clipz_clip_debug(TbCtx* ctx)
 {
 #ifdef _WIN32
     TbColl* d = H->dict_new(ctx);
@@ -154,10 +154,10 @@ static void winclip_clip_debug(TbCtx* ctx)
 #endif
 }
 
-// winclip_clip_read() -> string
+// clipz_clip_read() -> string
 // Reads CF_UNICODETEXT from clipboard, converts UTF-16 to UTF-8.
 // Returns "" if no text or failure.
-static void winclip_clip_read(TbCtx* ctx)
+static void clipz_clip_read(TbCtx* ctx)
 {
 #ifdef _WIN32
     HWND hwnd = ensure_clip_window();
@@ -208,10 +208,10 @@ static void winclip_clip_read(TbCtx* ctx)
 #endif
 }
 
-// winclip_clip_write(s) -> int
+// clipz_clip_write(s) -> int
 // Writes UTF-8 string to clipboard as CF_UNICODETEXT.
 // Returns: 1=success, negative=error code (for debugging)
-static void winclip_clip_write(TbCtx* ctx)
+static void clipz_clip_write(TbCtx* ctx)
 {
 #ifdef _WIN32
     int len = 0;
@@ -312,11 +312,11 @@ static int dib_bits_offset(const BITMAPINFOHEADER* h)
     return off;
 }
 
-// winclip_clip_format() -> string
+// clipz_clip_format() -> string
 // Best single label for what is currently on the clipboard:
 //   "files" (CF_HDROP) > "image" (CF_DIB/CF_DIBV5/CF_BITMAP) >
 //   "rich" (text + HTML Format / RTF) > "text" (CF_UNICODETEXT/CF_TEXT) > "" (none).
-static void winclip_clip_format(TbCtx* ctx)
+static void clipz_clip_format(TbCtx* ctx)
 {
 #ifdef _WIN32
     HWND hwnd = ensure_clip_window();
@@ -347,21 +347,22 @@ static void winclip_clip_format(TbCtx* ctx)
 #endif
 }
 
-// Build a failure result dict {ok:0, err:code} for winclip_clip_save_image so the
+// Build a failure result dict {ok:0, err:code} for clipz_clip_save_image so the
 // return type is always a dict (callers bind it to `var dict`).
 static void save_image_fail(TbCtx* ctx, int err)
 {
     TbColl* d = H->dict_new(ctx);
     H->dict_set_int(ctx, d, "ok", 0);
     H->dict_set_int(ctx, d, "err", err);
+    H->dict_set_string(ctx, d, "ext", 3, "", 0);
     H->ret_coll(ctx, d);
 }
 
-// winclip_clip_save_image(path) -> dict {ok, width, height, bytes}
+// clipz_clip_save_image(path) -> dict {ok, width, height, bytes}
 // Saves the clipboard image as a BMP file at `path` (UTF-8). Prefers CF_DIB /
 // CF_DIBV5 (written verbatim behind a BITMAPFILEHEADER); falls back to CF_BITMAP
 // normalized to a 32bpp BMP via GetDIBits. ok=1 on success, 0 on failure.
-static void winclip_clip_save_image(TbCtx* ctx)
+static void clipz_clip_save_image(TbCtx* ctx)
 {
 #ifdef _WIN32
     int len = 0;
@@ -449,16 +450,19 @@ static void winclip_clip_save_image(TbCtx* ctx)
     H->dict_set_int(ctx, d, "width", W);
     H->dict_set_int(ctx, d, "height", Hh);
     H->dict_set_int(ctx, d, "bytes", bytes);
+    // Neutral contract: `ext` reports the on-disk image format so the watcher can
+    // name the blob accordingly. The Win32 backend always writes BMP.
+    H->dict_set_string(ctx, d, "ext", 3, "bmp", 3);
     H->ret_coll(ctx, d);
 #else
     save_image_fail(ctx, 0);
 #endif
 }
 
-// winclip_clip_write_image(path) -> int
+// clipz_clip_write_image(path) -> int
 // Reads a BMP file and puts it back on the clipboard as CF_DIB (+ CF_BITMAP).
 // Returns 1 on success, negative Win32/step code on failure.
-static void winclip_clip_write_image(TbCtx* ctx)
+static void clipz_clip_write_image(TbCtx* ctx)
 {
 #ifdef _WIN32
     int len = 0;
@@ -517,9 +521,9 @@ static void winclip_clip_write_image(TbCtx* ctx)
 #endif
 }
 
-// winclip_clip_read_files() -> string
+// clipz_clip_read_files() -> string
 // Reads CF_HDROP; returns the dropped file paths (UTF-8) joined by '\n'.
-static void winclip_clip_read_files(TbCtx* ctx)
+static void clipz_clip_read_files(TbCtx* ctx)
 {
 #ifdef _WIN32
     HWND hwnd = ensure_clip_window();
@@ -562,10 +566,10 @@ static void winclip_clip_read_files(TbCtx* ctx)
 #endif
 }
 
-// winclip_clip_write_files(paths) -> int
+// clipz_clip_write_files(paths) -> int
 // `paths` is a UTF-8 list of file paths joined by '\n'. Builds a DROPFILES
 // (CF_HDROP) payload and places it on the clipboard. 1 on success.
-static void winclip_clip_write_files(TbCtx* ctx)
+static void clipz_clip_write_files(TbCtx* ctx)
 {
 #ifdef _WIN32
     int len = 0;
@@ -651,9 +655,9 @@ static char* get_window_title_utf8(HWND hwnd)
     return utf8buf;  // Caller must free
 }
 
-// winclip_owner_title() -> string
+// clipz_owner_title() -> string
 // Returns clipboard owner window title, or foreground window title as fallback.
-static void winclip_owner_title(TbCtx* ctx)
+static void clipz_owner_title(TbCtx* ctx)
 {
 #ifdef _WIN32
     HWND hwnd = GetClipboardOwner();
@@ -674,9 +678,9 @@ static void winclip_owner_title(TbCtx* ctx)
 #endif
 }
 
-// winclip_owner_proc() -> string
+// clipz_owner_proc() -> string
 // Returns process executable name of clipboard owner window.
-static void winclip_owner_proc(TbCtx* ctx)
+static void clipz_owner_proc(TbCtx* ctx)
 {
 #ifdef _WIN32
     HWND hwnd = GetClipboardOwner();
@@ -734,21 +738,54 @@ static void winclip_owner_proc(TbCtx* ctx)
 #define HOTKEY_ID 1
 static BOOL hotkey_registered = FALSE;
 
-// winclip_hotkey_register(mods, vk) -> int
-// Registers global hotkey on current thread. Returns 1 on success, 0 on failure.
-static void winclip_hotkey_register(TbCtx* ctx)
+// clipz_hotkey_register_str(combo) -> int
+// Registers a global hotkey from a platform-neutral combo string such as
+// "ctrl+shift+c". Modifier tokens precede a single-character main key, joined by
+// '+'. Returns 1 on success, 0 on failure (unparsable combo, or RegisterHotKey
+// refused it because the combination is already taken).
+// This is the ONLY hotkey-registration entry in the neutral contract: mapping the
+// combo text to platform key codes (here Win32 MOD_* + virtual-key codes) lives
+// inside the backend, so upper layers never see platform-specific key constants.
+static void clipz_hotkey_register_str(TbCtx* ctx)
 {
 #ifdef _WIN32
-    long long mods = 0, vk = 0;
-    if (!H->arg_int(ctx, 0, &mods) || !H->arg_int(ctx, 1, &vk)) {
-        H->ret_int(ctx, 0);
-        return;
+    int len = 0;
+    const char* combo = H->arg_string(ctx, 0, &len);
+    if (!combo || len <= 0) { H->ret_int(ctx, 0); return; }
+
+    // Work on a NUL-terminated, lower-cased copy (combos are short).
+    char buf[64];
+    if (len > (int)sizeof(buf) - 1) len = (int)sizeof(buf) - 1;
+    memcpy(buf, combo, len);
+    buf[len] = '\0';
+    for (int i = 0; i < len; i++) {
+        if (buf[i] >= 'A' && buf[i] <= 'Z') buf[i] = (char)(buf[i] - 'A' + 'a');
     }
-    
-    // MOD_NOREPEAT prevents repeated notifications while key is held
-    UINT fsModifiers = (UINT)mods | MOD_NOREPEAT;
-    
-    if (RegisterHotKey(NULL, HOTKEY_ID, fsModifiers, (UINT)vk)) {
+
+    // Split at the last '+': the tail is the main key, the head the modifiers.
+    // A combo with no '+' is a bare key (no modifiers).
+    UINT mods = 0, vk = 0;
+    char* lastplus = strrchr(buf, '+');
+    char* mainkey = lastplus ? lastplus + 1 : buf;
+    if (strlen(mainkey) == 1) {
+        char c = mainkey[0];
+        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');  // VK uses upper-case
+        vk = (UINT)(unsigned char)c;
+    }
+    if (lastplus) {
+        *lastplus = '\0';
+        char* save = NULL;
+        for (char* t = strtok_s(buf, "+", &save); t; t = strtok_s(NULL, "+", &save)) {
+            if      (!strcmp(t, "win"))                           mods |= MOD_WIN;
+            else if (!strcmp(t, "ctrl") || !strcmp(t, "control")) mods |= MOD_CONTROL;
+            else if (!strcmp(t, "alt"))                           mods |= MOD_ALT;
+            else if (!strcmp(t, "shift"))                         mods |= MOD_SHIFT;
+        }
+    }
+    if (vk == 0) { H->ret_int(ctx, 0); return; }
+
+    // MOD_NOREPEAT prevents repeated notifications while the key is held.
+    if (RegisterHotKey(NULL, HOTKEY_ID, mods | MOD_NOREPEAT, vk)) {
         hotkey_registered = TRUE;
         H->ret_int(ctx, 1);
     } else {
@@ -760,9 +797,9 @@ static void winclip_hotkey_register(TbCtx* ctx)
 #endif
 }
 
-// winclip_hotkey_unregister() -> int
+// clipz_hotkey_unregister() -> int
 // Unregisters the hotkey. Returns 1.
-static void winclip_hotkey_unregister(TbCtx* ctx)
+static void clipz_hotkey_unregister(TbCtx* ctx)
 {
 #ifdef _WIN32
     if (hotkey_registered) {
@@ -773,10 +810,10 @@ static void winclip_hotkey_unregister(TbCtx* ctx)
     H->ret_int(ctx, 1);
 }
 
-// winclip_hotkey_wait(ms) -> int
+// clipz_hotkey_wait(ms) -> int
 // Pumps messages for up to ms milliseconds in a blocking region.
 // Returns: 1 = hotkey hit, 0 = timeout, -1 = exit signal
-static void winclip_hotkey_wait(TbCtx* ctx)
+static void clipz_hotkey_wait(TbCtx* ctx)
 {
 #ifdef _WIN32
     long long ms = 50;
@@ -839,11 +876,11 @@ done:
 
 static HANDLE g_singleMutex = NULL;
 
-// winclip_single_instance(name) -> int
+// clipz_single_instance(name) -> int
 // Creates/opens a session-local named mutex derived from `name`.
 // Returns: 1 = this is the first (owning) instance, 0 = another live instance
 // already holds it, -1 = error (bad arg / CreateMutexW failure).
-static void winclip_single_instance(TbCtx* ctx)
+static void clipz_single_instance(TbCtx* ctx)
 {
 #ifdef _WIN32
     int len = 0;
@@ -892,9 +929,9 @@ static void winclip_single_instance(TbCtx* ctx)
 #endif
 }
 
-// winclip_single_release() -> int
+// clipz_single_release() -> int
 // Releases the single-instance mutex (clean shutdown). Returns 1.
-static void winclip_single_release(TbCtx* ctx)
+static void clipz_single_release(TbCtx* ctx)
 {
 #ifdef _WIN32
     if (g_singleMutex) {
@@ -911,8 +948,8 @@ static void winclip_single_release(TbCtx* ctx)
 //
 // The tray window and its message pump must live on the SAME thread (the tray
 // callback message is delivered to the window's thread queue), exactly like the
-// hotkey pump. tray.tb runs an emit task that calls winclip_tray_add() then
-// loops winclip_tray_wait(); a menu selection is reported back as an event code
+// hotkey pump. tray.tb runs an emit task that calls clipz_tray_add() then
+// loops clipz_tray_wait(); a menu selection is reported back as an event code
 // and the Tabby side dispatches it via gui.post (open panel / quit).
 
 #define WM_TRAYICON      (WM_APP + 1)
@@ -966,10 +1003,10 @@ static LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-// winclip_tray_add(tooltip, open_text, exit_text) -> int
+// clipz_tray_add(tooltip, open_text, exit_text) -> int
 // Creates the hidden tray window (on the calling thread) and adds the notify
 // icon. Returns 1 on success, 0 on failure. All strings are UTF-8.
-static void winclip_tray_add(TbCtx* ctx)
+static void clipz_tray_add(TbCtx* ctx)
 {
 #ifdef _WIN32
     int len = 0;
@@ -1023,10 +1060,10 @@ static void winclip_tray_add(TbCtx* ctx)
 #endif
 }
 
-// winclip_tray_wait(ms) -> int
+// clipz_tray_wait(ms) -> int
 // Pumps the tray window's messages for up to ms milliseconds in a blocking
 // region. Returns: 1 = open panel, 2 = exit, 0 = timeout, -1 = WM_QUIT.
-static void winclip_tray_wait(TbCtx* ctx)
+static void clipz_tray_wait(TbCtx* ctx)
 {
 #ifdef _WIN32
     long long ms = 50;
@@ -1059,10 +1096,10 @@ tray_done:
 #endif
 }
 
-// winclip_tray_remove() -> int
+// clipz_tray_remove() -> int
 // Removes the notify icon and destroys the tray window. MUST be called on the
 // same thread that created the window (tray.run() body does this). Returns 1.
-static void winclip_tray_remove(TbCtx* ctx)
+static void clipz_tray_remove(TbCtx* ctx)
 {
 #ifdef _WIN32
     if (g_trayWnd) {
@@ -1078,29 +1115,29 @@ static void winclip_tray_remove(TbCtx* ctx)
 // Plugin descriptor
 // ---------------------------------------------------------------------------
 
-#define WINCLIP_ENTRIES(X)                    \
-    X(winclip_clip_seq,          0, winclip_clip_seq)          \
-    X(winclip_clip_read,         0, winclip_clip_read)         \
-    X(winclip_clip_write,        1, winclip_clip_write)        \
-    X(winclip_clip_debug,        0, winclip_clip_debug)        \
-    X(winclip_clip_format,       0, winclip_clip_format)       \
-    X(winclip_clip_save_image,   1, winclip_clip_save_image)   \
-    X(winclip_clip_write_image,  1, winclip_clip_write_image)  \
-    X(winclip_clip_read_files,   0, winclip_clip_read_files)   \
-    X(winclip_clip_write_files,  1, winclip_clip_write_files)  \
-    X(winclip_owner_title,       0, winclip_owner_title)       \
-    X(winclip_owner_proc,        0, winclip_owner_proc)        \
-    X(winclip_hotkey_register,   2, winclip_hotkey_register)   \
-    X(winclip_hotkey_unregister, 0, winclip_hotkey_unregister) \
-    X(winclip_hotkey_wait,       1, winclip_hotkey_wait)       \
-    X(winclip_single_instance,   1, winclip_single_instance)   \
-    X(winclip_single_release,    0, winclip_single_release)    \
-    X(winclip_tray_add,          3, winclip_tray_add)          \
-    X(winclip_tray_wait,         1, winclip_tray_wait)         \
-    X(winclip_tray_remove,       0, winclip_tray_remove)
+#define CLIPZ_ENTRIES(X)                    \
+    X(clipz_clip_seq,          0, clipz_clip_seq)          \
+    X(clipz_clip_read,         0, clipz_clip_read)         \
+    X(clipz_clip_write,        1, clipz_clip_write)        \
+    X(clipz_clip_debug,        0, clipz_clip_debug)        \
+    X(clipz_clip_format,       0, clipz_clip_format)       \
+    X(clipz_clip_save_image,   1, clipz_clip_save_image)   \
+    X(clipz_clip_write_image,  1, clipz_clip_write_image)  \
+    X(clipz_clip_read_files,   0, clipz_clip_read_files)   \
+    X(clipz_clip_write_files,  1, clipz_clip_write_files)  \
+    X(clipz_owner_title,       0, clipz_owner_title)       \
+    X(clipz_owner_proc,        0, clipz_owner_proc)        \
+    X(clipz_hotkey_register_str, 1, clipz_hotkey_register_str) \
+    X(clipz_hotkey_unregister, 0, clipz_hotkey_unregister) \
+    X(clipz_hotkey_wait,       1, clipz_hotkey_wait)       \
+    X(clipz_single_instance,   1, clipz_single_instance)   \
+    X(clipz_single_release,    0, clipz_single_release)    \
+    X(clipz_tray_add,          3, clipz_tray_add)          \
+    X(clipz_tray_wait,         1, clipz_tray_wait)         \
+    X(clipz_tray_remove,       0, clipz_tray_remove)
 
 // "" capability: pure Win32 API, no sandbox gating needed
-TABBY_PLUGIN_DEFINE("winclip", "", WINCLIP_ENTRIES);
+TABBY_PLUGIN_DEFINE("winclip", "", CLIPZ_ENTRIES);
 
 TABBY_EXPORT const TabbyPluginDesc* tabby_plugin_init(const TabbyHostApi* host)
 {

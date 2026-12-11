@@ -15,7 +15,7 @@ use gui
 use config
 use store
 use watcher
-use winclip
+use clip
 use hotkey
 use tray
 use panel
@@ -27,7 +27,7 @@ config.load(``)
 // 单实例探测（§13）：用命名 mutex 占位（Windows 命名管道允许多实例，ipc 无法探测，故用 mutex）。
 // 返回 0 表示已有活动实例持有同名 mutex，本实例退出；返回 1 表示本进程为首个实例（mutex 全程持有）。
 // -1 为插件不可用/出错，此时降级为「不做单实例约束」继续启动。
-var int _single = winclip.single_instance(`single`)
+var int _single = clip.single_instance(`single`)
 if (_single == 0) {
     print(`clipz: 已有实例在运行，本实例退出`)
     process_exit(0)
@@ -77,4 +77,4 @@ hotkey.shutdown()
 watcher.stop()
 sleep(400)
 store.close()
-winclip.single_release()
+clip.single_release()

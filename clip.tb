@@ -1,0 +1,289 @@
+// clip.tb — 平台中立的系统能力前端契约层（ABI v1）
+// 见 docs/设计文档.md §4
+//
+// 本模块是上层（watcher / hotkey / tray / panel / main）访问 OS 剪贴板、全局热键、
+// 系统托盘、单实例能力的**唯一入口**：API 签名与语义平台无关，上层不感知任何平台细节。
+// 真正的平台实现由「后端插件」提供，它们导出**统一的 clipz_\* 符号**：
+//   · Windows: winclip.dll   (plugins/winclip/winclip.c,  Win32)
+//   · macOS:   macclip.dylib (plugins/macclip/macclip.m,  Cocoa) —— 后续里程碑
+// 因为两个后端符号同名，本模块每个 API 只写一遍、无平台分支；平台差异只体现在
+// 「加载哪个后端二进制」这一处（plugin_load 按平台自动匹配 .dll / .dylib）。
+//
+// 后端选择（决策2）：按候选顺序 plugin_load，首个成功者即当前后端。
+//   · plugin_load 的参数必须是**字面量名**——cl 编译期据此读后端描述符认识 clipz_\*
+//     符号并校验 arity；不能用变量（如 config.get(`backend`) 的值）作参数。
+//   · 表达式位置的 plugin_load 是「在不在」探测：命中返回 1、未命中返回 0，**不抛错**。
+//   · config.backend 非空时只尝试该候选（强制指定，调试用）；为空则自动探测。
+//   · 说明：macclip 后端在阶段2 实现前不存在，故 Windows 上编译会对 `macclip` 候选
+//     打印一条 not-found 警告（不计入错误数），属预期；届时补齐 macclip.dylib 即消失。
+//
+// 与旧 winclip.tb 的差异（平台中立化）：
+//   · 调用统一 clipz_\* 符号，不再绑定 winclip_\* 平台前缀；
+//   · 热键注册**只暴露字符串式** hotkey_register_str(combo)；mods/vk 等平台键码与
+//     MOD_\* 常量下沉到后端内部（Win32 后端解析 combo→MOD_\*+vk），上层不再见到；
+//   · clip_save_image 返回 dict 增加 `ext`（后端决定的图片落盘扩展名，Win=bmp）。
+
+use config
+
+// ---------------------------------------------------------------------------
+// 后端探测与加载
+// ---------------------------------------------------------------------------
+
+// 当前后端名（`` = 无可用后端）、加载状态（1 = 已加载某后端）、是否已探测。
+var string _backend = ``
+var int    _loaded  = 0
+var int    _probed  = 0
+
+// 按候选顺序探测加载后端，返回 1=成功、0=无可用后端。
+// forced 非空时只尝试该候选（config.backend 强制指定）；为空则依次自动探测。
+// 每个候选各写一行**字面量** plugin_load，供 cl 编译期读描述符认识 clipz_* 符号。
+function _probe(forced) :
+{
+    var string f = ``
+    if (type_of(forced) == `string`) {
+        f = forced
+    }
+    if (str_len(f) == 0 || f == `winclip`) {
+        if (plugin_load(`winclip`)) {
+            _backend = `winclip`
+            return 1
+        }
+    }
+    if (str_len(f) == 0 || f == `macclip`) {
+        if (plugin_load(`macclip`)) {
+            _backend = `macclip`
+            return 1
+        }
+    }
+    return 0
+}
+
+// 惰性探测（**不在模块顶层调用 config.get**）：Tabby 顶层跨模块调用受初始化顺序限制
+// ——config 未必先于 clip 预扫描，表达式形式会报 Undefined variable（见 modules.md）。
+// 改为首次调用任一 API 时探测：彼时所有模块已注册、config.load 通常也已执行，能正确
+// 读到 config.backend 覆盖值（空 = 自动探测，命中当前平台后端）。_probed 保证只探测一次。
+function _ensure() :
+{
+    if (_probed == 0) {
+        _probed = 1
+        _loaded = _probe(config.get(`backend`))
+    }
+    return _loaded
+}
+
+// 后端是否可用（1=已加载，0=无后端 → 各 API 走安全降级）。首次调用触发惰性探测。
+function available() :
+{
+    return _ensure()
+}
+
+// 当前后端名（`winclip` / `macclip`；`` = 无可用后端）。诊断/测试用。
+function backend_name() :
+{
+    _ensure()
+    return _backend
+}
+
+// ---------------------------------------------------------------------------
+// 剪贴板操作（委托后端 clipz_*）
+// ---------------------------------------------------------------------------
+
+// 剪贴板变化序号（Win GetClipboardSequenceNumber / mac NSPasteboard.changeCount）。
+// 用于低成本轮询是否变化；后端不可用返回 0。
+function clip_seq() :
+{
+    if (_ensure()) {
+        return clipz_clip_seq()
+    }
+    return 0
+}
+
+// 读取剪贴板文本（UTF-8）；无文本/后端不可用返回 ``。
+function clip_read() :
+{
+    if (_ensure()) {
+        return clipz_clip_read()
+    }
+    return ``
+}
+
+// 写入文本到剪贴板。返回 1=成功, 0=失败。
+function clip_write(text) :
+{
+    if (_ensure()) {
+        return clipz_clip_write(text)
+    }
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// 非文本格式（图片 / 文件 / 富文本探测）
+// ---------------------------------------------------------------------------
+
+// 探测剪贴板当前最佳格式标签（平台无关字符串）：
+//   `files` > `image` > `rich` > `text` > ``（无）。后端不可用返回 ``。
+function clip_format() :
+{
+    if (_ensure()) {
+        return clipz_clip_format()
+    }
+    return ``
+}
+
+// 把剪贴板图片保存到 path。返回 dict {ok, width, height, bytes, ext}：
+//   ext = 后端实际落盘的扩展名（Win 后端恒为 `bmp`，mac 后端可能为 `png`）；
+//   调用方（watcher）应按返回的 ext 命名 blob，不要写死扩展名。
+// 后端不可用返回 {ok:0}。
+function clip_save_image(path) :
+{
+    if (_ensure()) {
+        return clipz_clip_save_image(path)
+    }
+    var dict d = dict_new()
+    dict_set(d, `ok`, 0)
+    return d
+}
+
+// 把图片文件写回剪贴板。返回 1=成功, 负数=错误码。
+function clip_write_image(path) :
+{
+    if (_ensure()) {
+        return clipz_clip_write_image(path)
+    }
+    return 0
+}
+
+// 读取剪贴板文件列表，返回以 `\n` 连接的 UTF-8 路径串；无则空串。
+function clip_read_files() :
+{
+    if (_ensure()) {
+        return clipz_clip_read_files()
+    }
+    return ``
+}
+
+// 把以 `\n` 连接的路径串写回剪贴板为文件列表。返回 1=成功, 负数=错误码。
+function clip_write_files(paths) :
+{
+    if (_ensure()) {
+        return clipz_clip_write_files(paths)
+    }
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// 窗口信息
+// ---------------------------------------------------------------------------
+
+// 剪贴板来源窗口标题（复制发生那一刻的前台/属主窗口）；后端不可用返回 ``。
+function owner_title() :
+{
+    if (_ensure()) {
+        return clipz_owner_title()
+    }
+    return ``
+}
+
+// 来源窗口进程可执行名；后端不可用返回 ``。
+function owner_proc() :
+{
+    if (_ensure()) {
+        return clipz_owner_proc()
+    }
+    return ``
+}
+
+// ---------------------------------------------------------------------------
+// 全局热键（仅字符串式入口；平台键码下沉后端）
+// ---------------------------------------------------------------------------
+
+// 注册全局热键。combo 为平台无关字符串，如 `ctrl+shift+c` / `ctrl+alt+v`
+// （修饰键 token + 单字符主键，以 `+` 连接）。后端负责把 combo 映射到平台键码
+// （Win32: MOD_* + 虚拟键码；macOS: Carbon/CGEvent 键码）。
+// 返回 1=成功, 0=失败（组合被系统/其它程序占用、无法解析、或后端不可用）。
+function hotkey_register_str(combo) :
+{
+    if (_ensure()) {
+        return clipz_hotkey_register_str(combo)
+    }
+    return 0
+}
+
+// 注销热键。返回 1。
+function hotkey_unregister() :
+{
+    if (_ensure()) {
+        return clipz_hotkey_unregister()
+    }
+    return 1
+}
+
+// 等待热键命中：后端在 blocking 区泵消息至多 ms 毫秒（释放解释器锁，不冻 GUI）。
+// 返回 1=命中, 0=超时, -1=退出信号。后端不可用时降级为 sleep(ms)+超时(0)。
+function hotkey_wait(ms) :
+{
+    if (_ensure()) {
+        return clipz_hotkey_wait(ms)
+    }
+    sleep(ms)
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// 单实例（命名 mutex / 平台等价物）
+// ---------------------------------------------------------------------------
+
+// 占住以 name 派生的单实例标记（Win: 命名 mutex；mac: flock/NSRunningApplication）。
+// 返回 1=本进程为首个（持有）实例, 0=已有活动实例, -1=出错/后端不可用。
+function single_instance(name) :
+{
+    if (_ensure()) {
+        return clipz_single_instance(name)
+    }
+    return -1
+}
+
+// 释放单实例标记（正常退出用；进程退出时 OS 亦自动回收）。返回 1。
+function single_release() :
+{
+    if (_ensure()) {
+        return clipz_single_release()
+    }
+    return 1
+}
+
+// ---------------------------------------------------------------------------
+// 系统托盘（图标 + 菜单：打开面板 / 退出）
+// ---------------------------------------------------------------------------
+// 托盘窗口与其消息泵必须在同一线程（回调消息投递到窗口所在线程队列），同热键约束；
+// tray.run() emit 任务内 tray_add 后循环 tray_wait，退出循环后于同一线程 tray_remove。
+
+// 创建托盘图标（在当前线程）。tooltip/open_text/exit_text 均为 UTF-8。
+// 返回 1=成功, 0=失败/后端不可用。
+function tray_add(tooltip, open_text, exit_text) :
+{
+    if (_ensure()) {
+        return clipz_tray_add(tooltip, open_text, exit_text)
+    }
+    return 0
+}
+
+// 泵托盘消息至多 ms 毫秒。
+// 返回 1=打开面板, 2=退出, 0=超时, -1=退出消息。后端不可用时降级为 sleep(ms)+超时(0)。
+function tray_wait(ms) :
+{
+    if (_ensure()) {
+        return clipz_tray_wait(ms)
+    }
+    sleep(ms)
+    return 0
+}
+
+// 移除托盘图标并销毁窗口（必须在 tray_add 的同一线程调用）。返回 1。
+function tray_remove() :
+{
+    if (_ensure()) {
+        return clipz_tray_remove()
+    }
+    return 1
+}

@@ -1,29 +1,37 @@
-// test_winclip.tb — M1 验收测试
-// 验证 winclip 插件功能：读/写剪贴板（含中文）、获取窗口标题、热键注册
+// test_clip.tb — M1 验收测试（平台中立前端契约层）
+// 验证 clip 前端 + 后端插件：后端探测/backend_name、读/写剪贴板（含中文）、
+// 获取窗口标题、热键字符串注册。由原 test_winclip.tb 平台中立化迁移而来。
 
-use winclip
+use clip
 
-print(`=== winclip M1 验收测试 ===`)
+print(`=== clip M1 验收测试 ===`)
 print(``)
 
-// 1. 检查插件是否加载成功
-print(`1. 插件加载状态:`)
-if (winclip.available()) {
-    print(`   插件已加载 ✓`)
+// 1. 后端探测状态（决策2：按候选顺序 plugin_load，首个成功者即当前后端）
+print(`1. 后端探测状态:`)
+var bool avail = clip.available()
+var string bname = clip.backend_name()
+if (avail) {
+    print(`   后端已加载 ✓ (backend_name = ${bname})`)
+    if (bname == `winclip` || bname == `macclip`) {
+        print(`   backend_name 合法 ✓`)
+    } else {
+        print(`   backend_name 异常 ✗ (期望 winclip / macclip)`)
+    }
 } else {
-    print(`   插件未加载 ✗`)
+    print(`   无可用后端 ✗ (backend_name = ${bname})`)
 }
 print(``)
 
 // 2. 获取剪贴板序列号
 print(`2. 剪贴板序列号:`)
-var int seq = winclip.clip_seq()
+var int seq = clip.clip_seq()
 print(`   clip_seq() = ${seq}`)
 print(``)
 
 // 3. 读取当前剪贴板内容
 print(`3. 读取剪贴板:`)
-var string text = winclip.clip_read()
+var string text = clip.clip_read()
 if (text == ``) {
     print(`   (剪贴板为空或无文本)`)
 } else {
@@ -38,8 +46,8 @@ print(``)
 
 // 4. 获取窗口信息
 print(`4. 窗口信息:`)
-var string title = winclip.owner_title()
-var string proc = winclip.owner_proc()
+var string title = clip.owner_title()
+var string proc = clip.owner_proc()
 print(`   窗口标题: ${title}`)
 print(`   进程名: ${proc}`)
 print(``)
@@ -47,7 +55,7 @@ print(``)
 // 5. 写入测试（含中文和 emoji）
 print(`5. 写入剪贴板测试:`)
 var string test_text = `ClipZ 测试文本 🎉 你好世界`
-var int ok = winclip.clip_write(test_text)
+var int ok = clip.clip_write(test_text)
 print(`   写入: ${test_text}`)
 if (ok == 1) {
     print(`   结果: 成功 ✓`)
@@ -58,7 +66,7 @@ print(``)
 
 // 6. 读回验证
 print(`6. 读回验证:`)
-var string readback = winclip.clip_read()
+var string readback = clip.clip_read()
 print(`   读回: ${readback}`)
 if (readback == test_text) {
     print(`   匹配: 是 ✓`)
@@ -67,26 +75,15 @@ if (readback == test_text) {
 }
 print(``)
 
-// 7. 热键测试（使用字符串 API）
+// 7. 热键测试（字符串 API 是唯一热键注册入口，决策3）
 print(`7. 热键注册测试 (字符串 API):`)
-var int hotkey_ok = winclip.hotkey_register_str(`ctrl+alt+v`)
+var int hotkey_ok = clip.hotkey_register_str(`ctrl+alt+v`)
 if (hotkey_ok == 1) {
     print(`   注册 Ctrl+Alt+V: 成功 ✓`)
-    winclip.hotkey_unregister()
+    clip.hotkey_unregister()
     print(`   已注销`)
 } else {
     print(`   注册 Ctrl+Alt+V: 失败（可能被占用）`)
-}
-print(``)
-
-// 8. 尝试注册 Win+C（预期可能失败）
-print(`8. Win+C 热键测试:`)
-var int win_c_ok = winclip.hotkey_register_str(`win+c`)
-if (win_c_ok == 1) {
-    print(`   注册 Win+C: 成功 ✓`)
-    winclip.hotkey_unregister()
-} else {
-    print(`   注册 Win+C: 失败（被系统占用，符合预期）`)
 }
 print(``)
 

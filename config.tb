@@ -28,6 +28,10 @@ function init_defaults() :
     dict_set(DEFAULTS, `max_content_kb`,   256)
     dict_set(DEFAULTS, `home`,             ``)
     dict_set(DEFAULTS, `dedup_move_top`,   false)
+    // 平台后端选择（阶段0 平台中立化新增）：空 = 自动探测（按候选顺序加载当前平台的
+    // 剪贴板后端插件，Windows 命中 winclip、macOS 命中 macclip）；也可显式指定 `winclip`
+    // / `macclip` 强制某后端（调试用）。见 clip.tb 与 docs/设计文档.md §4。
+    dict_set(DEFAULTS, `backend`,          ``)
     // 非文本格式采集开关（M7）：图片落盘 data/blobs、文件记录 CF_HDROP 路径、
     // 富文本按纯文本采集并在列表标注。关闭 capture_rich 时富文本退化为纯文本记录。
     dict_set(DEFAULTS, `capture_image`,    true)

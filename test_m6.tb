@@ -1,4 +1,4 @@
-// test_m6.tb — M6 收尾验收测试
+﻿// test_m6.tb — M6 收尾验收测试
 // 见 docs/设计文档.md §14 M6：配置加载、单实例、容量淘汰、退出、打包 .t。
 //     验收「重启后历史仍在；超限自动淘汰；tabby build 产出可分发 .t」。
 //
@@ -15,7 +15,7 @@
 
 use config
 use store
-use winclip
+use clip
 use panel
 
 // ---------------------------------------------------------------------------
@@ -200,19 +200,19 @@ store.close()
 // ---------------------------------------------------------------------------
 
 section(`单实例：命名 mutex 占用探测`)
-if (winclip.available()) {
-    var int s1 = winclip.single_instance(`m6test`)
+if (clip.available()) {
+    var int s1 = clip.single_instance(`m6test`)
     check(s1 == 1, `首个实例 single_instance 返回 1（持有 mutex）`)
     // 同一进程内再占一次：mutex 已存在 → ERROR_ALREADY_EXISTS → 返回 0
-    var int s2 = winclip.single_instance(`m6test`)
+    var int s2 = clip.single_instance(`m6test`)
     check(s2 == 0, `同名 mutex 已被持有时再占返回 0`)
-    check(winclip.single_release() == 1, `single_release 释放 mutex 返回 1`)
+    check(clip.single_release() == 1, `single_release 释放 mutex 返回 1`)
     // 释放后名字可重新占用
-    var int s3 = winclip.single_instance(`m6test`)
+    var int s3 = clip.single_instance(`m6test`)
     check(s3 == 1, `释放后同名 mutex 可重新占用（返回 1）`)
-    winclip.single_release()
+    clip.single_release()
 } else {
-    skip(`winclip 插件不可用，跳过单实例探测用例`)
+    skip(`clip 插件不可用，跳过单实例探测用例`)
 }
 
 // ---------------------------------------------------------------------------
