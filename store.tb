@@ -56,6 +56,61 @@ function _truncate(content, max_bytes) :
     return str_sub(content, 0, lo)
 }
 
+// ---------------------------------------------------------------------------
+// 图片 blob 目录（data/blobs）：内容寻址存放，DB 只存相对路径
+// ---------------------------------------------------------------------------
+
+// blob 目录绝对路径
+function blobs_dir() :
+{
+    return _root + `/data/blobs`
+}
+
+// 相对 blob 路径 → 绝对路径（rel 为空返回空串）
+function blob_path(rel) :
+{
+    if (type_of(rel) != `string` || str_len(rel) == 0) {
+        return ``
+    }
+    return blobs_dir() + `/` + rel
+}
+
+// 删除单个 blob 文件（rel 为空/非字符串/文件不存在均安全跳过）
+function _delete_blob(rel) :
+{
+    var string p = blob_path(rel)
+    if (str_len(p) == 0) {
+        return 0
+    }
+    if (file_exists(p) == 1) {
+        file_delete(p)
+    }
+    return 1
+}
+
+// 清空 blob 目录下所有文件（clear() 时调用）
+function _purge_blobs() :
+{
+    var string d = blobs_dir()
+    var string listing = dir_list(d)
+    if (str_len(listing) == 0) {
+        return 0
+    }
+    var list names = str_split(listing, `,`)
+    var int i = 0
+    while (i < list_size(names)) {
+        var string nm = str_trim(list_get(names, i))
+        if (str_len(nm) > 0) {
+            var string p = d + `/` + nm
+            if (file_exists(p) == 1) {
+                file_delete(p)
+            }
+        }
+        i = i + 1
+    }
+    return 1
+}
+
 // 建表 + FTS5 + 同步触发器（幂等，多语句脚本一次执行）
 function _create_schema() :
 {
@@ -65,7 +120,9 @@ function _create_schema() :
   win_title TEXT DEFAULT '',
   win_proc  TEXT DEFAULT '',
   created   INTEGER NOT NULL,
-  hash      TEXT NOT NULL
+  hash      TEXT NOT NULL,
+  kind      TEXT DEFAULT 'text',
+  blob_path TEXT DEFAULT ''
 )```)
     sqlite_exec(_db, `CREATE INDEX IF NOT EXISTS idx_clips_created ON clips(created DESC)`)
     sqlite_exec(_db, `CREATE INDEX IF NOT EXISTS idx_clips_hash ON clips(hash)`)
@@ -89,7 +146,35 @@ END```)
     return 1
 }
 
-// 容量滚动淘汰：超过 _max_items 时删除最旧的若干条（调用方已持锁）
+// 迁移：为旧库（无 kind / blob_path 列）补列。用 PRAGMA table_info 探测，
+// 缺哪列补哪列（幂等；新建库已含这两列，此处为无操作）。
+function _migrate_schema() :
+{
+    var any cols = sqlite_query(_db, `PRAGMA table_info(clips)`)
+    if (type_of(cols) == `notfound`) {
+        return 0
+    }
+    var bool has_kind = false
+    var bool has_blob = false
+    var int i = 0
+    while (i < list_size(cols)) {
+        var dict c = list_get(cols, i)
+        var any nm = dict_get(c, `name`)
+        if (type_of(nm) == `string`) {
+            if (nm == `kind`)      { has_kind = true }
+            if (nm == `blob_path`) { has_blob = true }
+        }
+        i = i + 1
+    }
+    if (has_kind == false) {
+        sqlite_exec(_db, `ALTER TABLE clips ADD COLUMN kind TEXT DEFAULT 'text'`)
+    }
+    if (has_blob == false) {
+        sqlite_exec(_db, `ALTER TABLE clips ADD COLUMN blob_path TEXT DEFAULT ''`)
+    }
+    return 1
+}
+
 function _enforce_capacity() :
 {
     if (_max_items <= 0) {
@@ -108,6 +193,16 @@ function _enforce_capacity() :
         return 0
     }
     var int excess = n - _max_items
+    // 先取将被淘汰的最旧若干行的 blob_path，删除对应图片文件（避免孤儿 blob 堆积）
+    var any doomed = sqlite_query(_db, `SELECT blob_path FROM clips ORDER BY created ASC, id ASC LIMIT ?`, _mkparams1(excess))
+    if (type_of(doomed) != `notfound`) {
+        var int j = 0
+        while (j < list_size(doomed)) {
+            var dict dr = list_get(doomed, j)
+            _delete_blob(dict_get(dr, `blob_path`))
+            j = j + 1
+        }
+    }
     var list p = list_new()
     list_push(p, excess)
     sqlite_exec(_db, `DELETE FROM clips WHERE id IN (SELECT id FROM clips ORDER BY created ASC, id ASC LIMIT ?)`, p)
@@ -141,6 +236,7 @@ function init(root) :
 
     var string datadir = base + `/data`
     dir_create(datadir)
+    dir_create(base + `/data/blobs`)
 
     var string dbpath = datadir + `/clipz.db`
     _db = sqlite_open(dbpath)
@@ -149,6 +245,7 @@ function init(root) :
     }
     _mtx = mutex_create()
     _create_schema()
+    _migrate_schema()
     return 1
 }
 
@@ -178,7 +275,10 @@ function db_path() :
 
 // 去重后入库；返回新 id 或复用的 id；空内容返回 0。
 // ts 为毫秒时间戳（调用方传 timestamp_ms()）。
-function record(content, title, proc, ts) :
+// kind: `text`|`rich`|`image`|`files`（默认 text）；blob: 图片相对路径（其它类型空）；
+// key: 可选去重指纹（图片传 blob 字节 hash，使同尺寸不同图不误判重复）——
+//      为空/非字符串时按 content 计算 hash_content。
+function record(content, title, proc, ts, kind: `text`, blob: ``, key: null) :
 {
     if (_db == 0) {
         return 0
@@ -187,7 +287,20 @@ function record(content, title, proc, ts) :
     if (str_len(body) == 0) {
         return 0
     }
-    var string h = hash_content(body)
+    var string k = `text`
+    if (type_of(kind) == `string` && str_len(kind) > 0) {
+        k = kind
+    }
+    var string bp = ``
+    if (type_of(blob) == `string`) {
+        bp = blob
+    }
+    var string h = ``
+    if (type_of(key) == `string` && str_len(key) > 0) {
+        h = key
+    } else {
+        h = hash_content(body)
+    }
 
     mutex_lock(_mtx)
 
@@ -228,7 +341,9 @@ function record(content, title, proc, ts) :
     list_push(p, proc)
     list_push(p, ts)
     list_push(p, h)
-    var any ins = sqlite_exec(_db, `INSERT INTO clips(content, win_title, win_proc, created, hash) VALUES(?,?,?,?,?)`, p)
+    list_push(p, k)
+    list_push(p, bp)
+    var any ins = sqlite_exec(_db, `INSERT INTO clips(content, win_title, win_proc, created, hash, kind, blob_path) VALUES(?,?,?,?,?,?,?)`, p)
     if (type_of(ins) == `notfound`) {
         mutex_unlock(_mtx)
         return 0
@@ -263,7 +378,7 @@ function recent(limit) :
     if (lim <= 0) {
         lim = 50
     }
-    var any r = sqlite_query(_db, `SELECT id, content, win_title, win_proc, created FROM clips ORDER BY created DESC, id DESC LIMIT ?`, _mkparams1(lim))
+    var any r = sqlite_query(_db, `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips ORDER BY created DESC, id DESC LIMIT ?`, _mkparams1(lim))
     if (type_of(r) == `notfound`) {
         return list_new()
     }
@@ -288,13 +403,13 @@ function search(query, mode, limit) :
     var list p = list_new()
     var string sql = ``
     if (mode == `content`) {
-        sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE content LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+        sql = `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE content LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
         list_push(p, like)
     } else if (mode == `window`) {
-        sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+        sql = `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
         list_push(p, like)
     } else {
-        sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE content LIKE ? OR win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+        sql = `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE content LIKE ? OR win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
         list_push(p, like)
         list_push(p, like)
     }
@@ -323,6 +438,23 @@ function get_content(id) :
     return dict_get(row, `content`)
 }
 
+// 取单条完整行（id/content/win_title/win_proc/created/hash/kind/blob_path）。
+// 不存在返回空 dict。回填时按 kind 分流用。
+function get_row(id) :
+{
+    if (_db == 0) {
+        return dict_new()
+    }
+    var any r = sqlite_query(_db, `SELECT id, content, win_title, win_proc, created, hash, kind, blob_path FROM clips WHERE id=?`, _mkparams1(id))
+    if (type_of(r) == `notfound`) {
+        return dict_new()
+    }
+    if (list_size(r) == 0) {
+        return dict_new()
+    }
+    return list_get(r, 0)
+}
+
 // 记录总数
 function count() :
 {
@@ -344,22 +476,28 @@ function count() :
 // 删除 / 清空
 // ---------------------------------------------------------------------------
 
-// 删除单条（主表 + FTS 由触发器同步）。返回受影响行数。
+// 删除单条（主表 + FTS 由触发器同步）。若为图片条，一并删除其 blob 文件。
+// 返回受影响行数。
 function delete(id) :
 {
     if (_db == 0) {
         return 0
     }
     mutex_lock(_mtx)
+    var any rr = sqlite_query(_db, `SELECT blob_path FROM clips WHERE id=?`, _mkparams1(id))
     var any r = sqlite_exec(_db, `DELETE FROM clips WHERE id=?`, _mkparams1(id))
     mutex_unlock(_mtx)
+    if (type_of(rr) != `notfound` && list_size(rr) > 0) {
+        var dict row = list_get(rr, 0)
+        _delete_blob(dict_get(row, `blob_path`))
+    }
     if (type_of(r) == `notfound`) {
         return 0
     }
     return r
 }
 
-// 清空全部历史（FTS 随之 rebuild 为空）。返回 1。
+// 清空全部历史（FTS 随之 rebuild 为空，blob 目录一并清空）。返回 1。
 function clear() :
 {
     if (_db == 0) {
@@ -369,5 +507,6 @@ function clear() :
     sqlite_exec(_db, `DELETE FROM clips`)
     sqlite_exec(_db, `INSERT INTO clips_fts(clips_fts) VALUES('rebuild')`)
     mutex_unlock(_mtx)
+    _purge_blobs()
     return 1
 }

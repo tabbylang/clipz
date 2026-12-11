@@ -24,9 +24,9 @@ else()
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../Tabby/src/common/include)
 endif()
 
-# Windows libraries
+# Windows libraries (gdi32: GetDIBits/CreateDIBitmap for clipboard image I/O)
 if(WIN32)
-    target_link_libraries(winclip PRIVATE user32 kernel32 shell32)
+    target_link_libraries(winclip PRIVATE user32 kernel32 shell32 gdi32)
 endif()
 
 # On POSIX, keep output lean (though this plugin is Windows-only)

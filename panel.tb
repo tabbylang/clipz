@@ -34,12 +34,14 @@ var int    status_label = 0            // 底部状态条标签
 var int    search_timer = 0            // 搜索防抖定时器句柄（0 = 无挂起）
 
 var list   _ids         = list_new()   // listbox 行号 → clip id 的并行映射
+var dict   _icon_cache  = dict_new()   // blob 相对路径 → 图片句柄（缩略图缓存，hide 时释放）
 var string _hotkey_text = ``           // 状态条显示的实际生效热键（空则取 hotkey.display_text()）
 var bool   _quit        = false        // 退出请求标志（主循环轮询，见 main.tb）
 
 var int    _page_limit  = 200          // 一次渲染的最大条数（§8）
 var int    _summary_len = 80           // 列表项内容摘要的最大码点数（§7.3）
 var int    _debounce_ms = 150          // 搜索防抖延时（§7.2）
+var int    _icon_size   = 28           // 图片缩略图图标列边长（0 = 不显示图标列）
 
 // ---------------------------------------------------------------------------
 // 纯逻辑：行摘要与时间格式化（不依赖窗口，便于测试）
@@ -80,6 +82,88 @@ function window_desc(title) :
     return title
 }
 
+// 取路径的文件名部分（兼容 `/` 与 `\` 分隔；无分隔或末段为空时回退整串）
+function base_name(p) :
+{
+    var string s = str_replace_all(p, `\\`, `/`)
+    var list segs = str_split(s, `/`)
+    var int n = list_size(segs)
+    if (n == 0) {
+        return p
+    }
+    var string last = list_get(segs, n - 1)
+    if (str_len(last) == 0) {
+        return p
+    }
+    return last
+}
+
+// 文件条标题：首个文件名 +（多项时）数量，如 `[文件] a.txt 等 3 项`
+function files_title(paths) :
+{
+    var list parts = str_split(paths, `\n`)
+    var list names = list_new()
+    var int i = 0
+    while (i < list_size(parts)) {
+        var string p = str_trim(list_get(parts, i))
+        if (str_len(p) > 0) {
+            list_push(names, p)
+        }
+        i = i + 1
+    }
+    var int c = list_size(names)
+    if (c == 0) {
+        return `[文件]`
+    }
+    var string first = base_name(list_get(names, 0))
+    if (c == 1) {
+        return `[文件] ` + first
+    }
+    return `[文件] ` + first + ` 等 ` + int_to_str(c) + ` 项`
+}
+
+// 行的类型（缺失/非法回退 `text`；兼容迁移前的旧行）
+function row_kind(r) :
+{
+    var any k = dict_get(r, `kind`)
+    if (type_of(k) == `string` && str_len(k) > 0) {
+        return k
+    }
+    return `text`
+}
+
+// 列表标题槽：按类型给出可读标题（图片=尺寸标题，文件=文件名+数量，文本/富文本=摘要）
+function item_title(kind, content) :
+{
+    if (kind == `image`) {
+        if (str_len(content) == 0) {
+            return `[图片]`
+        }
+        return content
+    }
+    if (kind == `files`) {
+        return files_title(content)
+    }
+    return summarize(content)
+}
+
+// 描述槽：类型标注 + 来源窗口名
+function item_desc(kind, title) :
+{
+    var string w = window_desc(title)
+    if (kind == `image`) {
+        return `图片 · ` + w
+    }
+    if (kind == `files`) {
+        return `文件 · ` + w
+    }
+    if (kind == `rich`) {
+        return `富文本 · ` + w
+    }
+    return w
+}
+
+
 // ---------------------------------------------------------------------------
 // 构建
 // ---------------------------------------------------------------------------
@@ -118,9 +202,10 @@ function build() :
 
     // --- 中部列表 ---
     // 不绑 command：单击/方向键仅在 listbox 内部改变选中（不发回填），双击/回车才 on_submit 回填。
-    // detail 样式三槽位：标题=内容摘要、描述(desc)=窗口名、右侧元信息(meta)=时间；不传 icons（省略图标列）。
+    // detail 样式三槽位：标题=内容摘要/图片标题/文件标题、描述(desc)=类型标注+窗口名、
+    // 右侧元信息(meta)=时间；icon_size>0 时为图片条显示缩略图图标列（其它类型无图标）。
     list_box = gui.listbox(win, height: 16, selectmode: `single`, scrollbar: true,
-                           style: `detail`, desc_lines: 1,
+                           style: `detail`, desc_lines: 1, icon_size: _icon_size,
                            on_submit: `panel.on_item_click`)
     gui.pack(list_box, side: `top`, fill: `both`, expand: true, padx: 8, pady: 4)
 
@@ -167,6 +252,7 @@ function hide_panel() :
     list_box     = 0
     status_label = 0
     _ids         = list_new()
+    _free_icons()
     return 0
 }
 
@@ -240,27 +326,85 @@ function _reload() :
     return list_size(rows)
 }
 
-// 把查询结果渲染进 listbox（detail 样式三槽位），并重建 行号→id 映射。
-//   标题(title)=内容摘要  描述(desc)=窗口名  元信息(meta)=时间；图标省略。
+// 把查询结果渲染进 listbox（detail 样式三槽位 + 图片缩略图图标），并重建 行号→id 映射。
+//   标题(title)=按类型的可读标题  描述(desc)=类型标注+窗口名  元信息(meta)=时间
+//   图标(icon)=图片条的缩略图（缓存复用），其它类型为 null（无图标）。
 function _render(rows) :
 {
     _ids = list_new()
     var list titles = list_new()
     var list descs  = list_new()
     var list metas  = list_new()
+    var list icons  = list_new()
     var int i = 0
     var int n = list_size(rows)
     while (i < n) {
         var dict r = list_get(rows, i)
+        var string kind = row_kind(r)
         list_push(_ids,   dict_get(r, `id`))
-        list_push(titles, summarize(dict_get(r, `content`)))
-        list_push(descs,  window_desc(dict_get(r, `win_title`)))
+        list_push(titles, item_title(kind, dict_get(r, `content`)))
+        list_push(descs,  item_desc(kind, dict_get(r, `win_title`)))
         list_push(metas,  format_time(dict_get(r, `created`)))
+        list_push(icons,  _row_icon(kind, r))
         i = i + 1
     }
-    gui.listbox_set(list_box, titles, descs: descs, metas: metas)
+    gui.listbox_set(list_box, titles, descs: descs, metas: metas, icons: icons)
     return n
 }
+
+// 行图标：图片条加载 blob 缩略图（缓存复用），其它类型或加载失败返回 null（无图标）。
+// gui.listbox 只引用不拥有图片，句柄由 _icon_cache 保管，hide_panel 时统一 image_free。
+function _row_icon(kind, r) :
+{
+    if (kind != `image`) {
+        return null
+    }
+    var any rel = dict_get(r, `blob_path`)
+    if (type_of(rel) != `string` || str_len(rel) == 0) {
+        return null
+    }
+    if (dict_has(_icon_cache, rel) == true) {
+        return dict_get(_icon_cache, rel)
+    }
+    var string abs = store.blob_path(rel)
+    if (str_len(abs) == 0 || file_exists(abs) == 0) {
+        return null
+    }
+    var int img = 0
+    try {
+        img = gui.image_file(abs)
+    } catch (e) {
+        img = 0
+    }
+    if (type_of(img) != `int` || img == 0) {
+        return null
+    }
+    dict_set(_icon_cache, rel, img)
+    return img
+}
+
+// 释放全部缓存的图片句柄（listbox 只引用不拥有，必须显式回收）。
+function _free_icons() :
+{
+    var string keys = dict_keys(_icon_cache)
+    if (str_len(keys) > 0) {
+        var list rels = str_split(keys, `,`)
+        var int i = 0
+        while (i < list_size(rels)) {
+            var string rel = list_get(rels, i)
+            if (dict_has(_icon_cache, rel) == true) {
+                var any h = dict_get(_icon_cache, rel)
+                if (type_of(h) == `int` && h != 0) {
+                    gui.image_free(h)
+                }
+            }
+            i = i + 1
+        }
+    }
+    _icon_cache = dict_new()
+    return 1
+}
+
 
 // 更新底部状态条：热键 + 记录总数 + 操作提示
 function _update_status() :
@@ -387,20 +531,55 @@ function set_query(q) :
 // 回填（F9）
 // ---------------------------------------------------------------------------
 
-// 把 id 对应记录的完整文本回填到系统剪贴板，随后隐藏面板。
-// 顺序严格：先 mark_self_write 置自写标记（防监视任务把本次回填再次入库，§10.3），
-// 再 winclip.clip_write 写入，最后 hide_panel 让用户回到原应用粘贴。成功返回 1。
+// 把 id 对应记录按类型回填到系统剪贴板，随后隐藏面板。
+// 顺序严格：先置自写标记（防监视任务把本次回填再次入库，§10.3），再写剪贴板，最后 hide_panel
+// 让用户回到原应用粘贴。分流：
+//   · image → 写回 BMP 为 CF_DIB/CF_BITMAP（mark 用记录里存的图片字节 hash）；
+//   · files → 写回 CF_HDROP（mark 用路径列表 hash）；
+//   · text / rich → 仅写纯文本 CF_UNICODETEXT（富文本按用户偏好降级为纯文本）。
+// 成功返回 1，无内容/记录不存在/图片文件缺失返回 0。
 function refill(id) :
 {
     if (id <= 0) {
         return 0
     }
-    var string text = store.get_content(id)
-    if (str_len(text) == 0) {
+    var dict row = store.get_row(id)
+    if (dict_size(row) == 0) {
         return 0
     }
-    watcher.mark_self_write(text)
-    winclip.clip_write(text)
+    var string kind = `text`
+    var any kv = dict_get(row, `kind`)
+    if (type_of(kv) == `string` && str_len(kv) > 0) {
+        kind = kv
+    }
+    var string content = dict_get(row, `content`)
+    var string hash    = dict_get(row, `hash`)
+
+    if (kind == `image`) {
+        var string abs = store.blob_path(dict_get(row, `blob_path`))
+        if (str_len(abs) == 0 || file_exists(abs) == 0) {
+            return 0
+        }
+        watcher.mark_self_write_key(hash)
+        winclip.clip_write_image(abs)
+        hide_panel()
+        return 1
+    }
+    if (kind == `files`) {
+        if (str_len(content) == 0) {
+            return 0
+        }
+        watcher.mark_self_write_key(hash)
+        winclip.clip_write_files(content)
+        hide_panel()
+        return 1
+    }
+    // text / rich：仅回填纯文本
+    if (str_len(content) == 0) {
+        return 0
+    }
+    watcher.mark_self_write(content)
+    winclip.clip_write(content)
     hide_panel()
     return 1
 }

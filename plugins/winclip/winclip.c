@@ -4,6 +4,11 @@
 //   winclip_clip_seq()           -> int   (GetClipboardSequenceNumber)
 //   winclip_clip_read()          -> string (CF_UNICODETEXT as UTF-8)
 //   winclip_clip_write(s)        -> int   (write UTF-8 string to clipboard)
+//   winclip_clip_format()        -> string(files|image|rich|text|"")
+//   winclip_clip_save_image(p)   -> dict  (save clipboard image to BMP; ok/width/height/bytes)
+//   winclip_clip_write_image(p)  -> int   (put a BMP file back as CF_DIB/CF_BITMAP)
+//   winclip_clip_read_files()    -> string(CF_HDROP paths joined by '\n')
+//   winclip_clip_write_files(s)  -> int   (write '\n'-joined paths back as CF_HDROP)
 //   winclip_owner_title()        -> string (clipboard owner window title)
 //   winclip_owner_proc()         -> string (owner process executable name)
 //   winclip_hotkey_register(m,v) -> int   (RegisterHotKey, 1=ok 0=fail)
@@ -25,8 +30,17 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <shellapi.h>   // Shell_NotifyIcon / NOTIFYICONDATA (excluded by WIN32_LEAN_AND_MEAN)
+#include <shellapi.h>   // Shell_NotifyIcon / NOTIFYICONDATA / DragQueryFile (excluded by WIN32_LEAN_AND_MEAN)
 #include <psapi.h>
+
+// DROPFILES lives in shlobj*.h in recent SDKs; define it locally to keep the
+// include set lean. Layout is fixed and documented (CF_HDROP payload header).
+typedef struct {
+    DWORD pFiles;   // offset of the file list from the start of this struct
+    POINT pt;       // drop point (client coords)
+    BOOL  fNC;      // TRUE if pt is in non-client area
+    BOOL  fWide;    // TRUE if the file list is wide chars
+} TB_DROPFILES;
 #endif
 
 static const TabbyHostApi* H = NULL;
@@ -271,6 +285,340 @@ static void winclip_clip_write(TbCtx* ctx)
     }
 
     // Ownership transferred to system; do NOT GlobalFree
+    CloseClipboard();
+    H->ret_int(ctx, 1);
+#else
+    H->ret_int(ctx, 0);
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Clipboard format detection + non-text formats (image / files / rich text)
+// ---------------------------------------------------------------------------
+
+// Compute the byte offset from the start of a DIB (BITMAPINFOHEADER...) to the
+// pixel bits: header + optional BI_BITFIELDS masks + optional palette.
+static int dib_bits_offset(const BITMAPINFOHEADER* h)
+{
+    int off = (int)h->biSize;
+    // 3 DWORD color masks follow the classic 40-byte header when BI_BITFIELDS.
+    if (h->biCompression == BI_BITFIELDS && h->biSize == sizeof(BITMAPINFOHEADER)) {
+        off += 12;
+    }
+    if (h->biBitCount > 0 && h->biBitCount <= 8) {
+        int ncolors = h->biClrUsed ? (int)h->biClrUsed : (1 << h->biBitCount);
+        off += ncolors * (int)sizeof(RGBQUAD);
+    }
+    return off;
+}
+
+// winclip_clip_format() -> string
+// Best single label for what is currently on the clipboard:
+//   "files" (CF_HDROP) > "image" (CF_DIB/CF_DIBV5/CF_BITMAP) >
+//   "rich" (text + HTML Format / RTF) > "text" (CF_UNICODETEXT/CF_TEXT) > "" (none).
+static void winclip_clip_format(TbCtx* ctx)
+{
+#ifdef _WIN32
+    HWND hwnd = ensure_clip_window();
+    if (open_clipboard_retry(hwnd) != 0) { H->ret_string(ctx, "", 0); return; }
+
+    const char* kind = "";
+    if (IsClipboardFormatAvailable(CF_HDROP)) {
+        kind = "files";
+    } else if (IsClipboardFormatAvailable(CF_DIB) ||
+               IsClipboardFormatAvailable(CF_DIBV5) ||
+               IsClipboardFormatAvailable(CF_BITMAP)) {
+        kind = "image";
+    } else if (IsClipboardFormatAvailable(CF_UNICODETEXT) ||
+               IsClipboardFormatAvailable(CF_TEXT)) {
+        UINT html = RegisterClipboardFormatW(L"HTML Format");
+        UINT rtf  = RegisterClipboardFormatW(L"Rich Text Format");
+        if ((html && IsClipboardFormatAvailable(html)) ||
+            (rtf  && IsClipboardFormatAvailable(rtf))) {
+            kind = "rich";
+        } else {
+            kind = "text";
+        }
+    }
+    CloseClipboard();
+    H->ret_string(ctx, kind, (int)strlen(kind));
+#else
+    H->ret_string(ctx, "", 0);
+#endif
+}
+
+// Build a failure result dict {ok:0, err:code} for winclip_clip_save_image so the
+// return type is always a dict (callers bind it to `var dict`).
+static void save_image_fail(TbCtx* ctx, int err)
+{
+    TbColl* d = H->dict_new(ctx);
+    H->dict_set_int(ctx, d, "ok", 0);
+    H->dict_set_int(ctx, d, "err", err);
+    H->ret_coll(ctx, d);
+}
+
+// winclip_clip_save_image(path) -> dict {ok, width, height, bytes}
+// Saves the clipboard image as a BMP file at `path` (UTF-8). Prefers CF_DIB /
+// CF_DIBV5 (written verbatim behind a BITMAPFILEHEADER); falls back to CF_BITMAP
+// normalized to a 32bpp BMP via GetDIBits. ok=1 on success, 0 on failure.
+static void winclip_clip_save_image(TbCtx* ctx)
+{
+#ifdef _WIN32
+    int len = 0;
+    const char* pathU = H->arg_string(ctx, 0, &len);
+    if (!pathU || len <= 0) { save_image_fail(ctx, -1); return; }
+    wchar_t wpath[1024];
+    int wn = MultiByteToWideChar(CP_UTF8, 0, pathU, len, wpath, 1023);
+    if (wn <= 0) { save_image_fail(ctx, -2); return; }
+    wpath[wn] = L'\0';
+
+    HWND hwnd = ensure_clip_window();
+    if (open_clipboard_retry(hwnd) != 0) { save_image_fail(ctx, -3); return; }
+
+    int ok = 0, W = 0, Hh = 0; long long bytes = 0;
+
+    HANDLE hDib = GetClipboardData(CF_DIB);
+    if (!hDib) hDib = GetClipboardData(CF_DIBV5);
+    if (hDib) {
+        DWORD dibSize = GlobalSize(hDib);
+        BYTE* p = (BYTE*)GlobalLock(hDib);
+        if (p && dibSize >= sizeof(BITMAPINFOHEADER)) {
+            BITMAPINFOHEADER* bih = (BITMAPINFOHEADER*)p;
+            W = bih->biWidth; Hh = bih->biHeight < 0 ? -bih->biHeight : bih->biHeight;
+            BITMAPFILEHEADER bfh; ZeroMemory(&bfh, sizeof(bfh));
+            bfh.bfType = 0x4D42;               // 'BM'
+            bfh.bfSize = (DWORD)(14 + dibSize);
+            bfh.bfOffBits = (DWORD)(14 + dib_bits_offset(bih));
+            HANDLE hf = CreateFileW(wpath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                                    FILE_ATTRIBUTE_NORMAL, NULL);
+            if (hf != INVALID_HANDLE_VALUE) {
+                DWORD wrote = 0; BOOL w = TRUE;
+                if (!WriteFile(hf, &bfh, 14, &wrote, NULL)) w = FALSE;
+                if (w && !WriteFile(hf, p, dibSize, &wrote, NULL)) w = FALSE;
+                CloseHandle(hf);
+                if (w) { bytes = 14 + (long long)dibSize; ok = 1; }
+            }
+        }
+        if (p) GlobalUnlock(hDib);
+    }
+
+    if (!ok) {
+        HBITMAP hb = (HBITMAP)GetClipboardData(CF_BITMAP);
+        BITMAP bm;
+        if (hb && GetObjectW(hb, sizeof(bm), &bm)) {
+            W = bm.bmWidth; Hh = bm.bmHeight < 0 ? -bm.bmHeight : bm.bmHeight;
+            if (W > 0 && Hh > 0) {
+                BITMAPINFO bi; ZeroMemory(&bi, sizeof(bi));
+                bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                bi.bmiHeader.biWidth = W;
+                bi.bmiHeader.biHeight = Hh;      // bottom-up, matches BMP
+                bi.bmiHeader.biPlanes = 1;
+                bi.bmiHeader.biBitCount = 32;
+                bi.bmiHeader.biCompression = BI_RGB;
+                int stride = ((W * 32 + 31) / 32) * 4;
+                DWORD bitsLen = (DWORD)stride * (DWORD)Hh;
+                BYTE* bits = (BYTE*)malloc(bitsLen ? bitsLen : 1);
+                HDC hdc = GetDC(NULL);
+                int got = (hdc && bits) ? GetDIBits(hdc, hb, 0, Hh, bits, &bi, DIB_RGB_COLORS) : 0;
+                if (hdc) ReleaseDC(NULL, hdc);
+                if (got == Hh) {
+                    BITMAPFILEHEADER bfh; ZeroMemory(&bfh, sizeof(bfh));
+                    bfh.bfType = 0x4D42;
+                    bfh.bfSize = 14 + sizeof(BITMAPINFOHEADER) + bitsLen;
+                    bfh.bfOffBits = 14 + sizeof(BITMAPINFOHEADER);
+                    HANDLE hf = CreateFileW(wpath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                                            FILE_ATTRIBUTE_NORMAL, NULL);
+                    if (hf != INVALID_HANDLE_VALUE) {
+                        DWORD wrote = 0; BOOL w = TRUE;
+                        if (!WriteFile(hf, &bfh, 14, &wrote, NULL)) w = FALSE;
+                        if (w && !WriteFile(hf, &bi.bmiHeader, sizeof(BITMAPINFOHEADER), &wrote, NULL)) w = FALSE;
+                        if (w && bitsLen && !WriteFile(hf, bits, bitsLen, &wrote, NULL)) w = FALSE;
+                        CloseHandle(hf);
+                        if (w) { bytes = 14 + (long long)sizeof(BITMAPINFOHEADER) + bitsLen; ok = 1; }
+                    }
+                }
+                if (bits) free(bits);
+            }
+        }
+    }
+
+    CloseClipboard();
+
+    TbColl* d = H->dict_new(ctx);
+    H->dict_set_int(ctx, d, "ok", ok);
+    H->dict_set_int(ctx, d, "width", W);
+    H->dict_set_int(ctx, d, "height", Hh);
+    H->dict_set_int(ctx, d, "bytes", bytes);
+    H->ret_coll(ctx, d);
+#else
+    save_image_fail(ctx, 0);
+#endif
+}
+
+// winclip_clip_write_image(path) -> int
+// Reads a BMP file and puts it back on the clipboard as CF_DIB (+ CF_BITMAP).
+// Returns 1 on success, negative Win32/step code on failure.
+static void winclip_clip_write_image(TbCtx* ctx)
+{
+#ifdef _WIN32
+    int len = 0;
+    const char* pathU = H->arg_string(ctx, 0, &len);
+    if (!pathU || len <= 0) { H->ret_int(ctx, -1); return; }
+    wchar_t wpath[1024];
+    int wn = MultiByteToWideChar(CP_UTF8, 0, pathU, len, wpath, 1023);
+    if (wn <= 0) { H->ret_int(ctx, -2); return; }
+    wpath[wn] = L'\0';
+
+    HANDLE hf = CreateFileW(wpath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                            FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf == INVALID_HANDLE_VALUE) { H->ret_int(ctx, -3); return; }
+    DWORD fsize = GetFileSize(hf, NULL);
+    if (fsize == INVALID_FILE_SIZE || fsize < 14 + sizeof(BITMAPINFOHEADER)) {
+        CloseHandle(hf); H->ret_int(ctx, -4); return;
+    }
+    BYTE* buf = (BYTE*)malloc(fsize);
+    DWORD rd = 0;
+    if (!buf || !ReadFile(hf, buf, fsize, &rd, NULL) || rd != fsize) {
+        if (buf) free(buf); CloseHandle(hf); H->ret_int(ctx, -5); return;
+    }
+    CloseHandle(hf);
+    if (buf[0] != 'B' || buf[1] != 'M') { free(buf); H->ret_int(ctx, -6); return; }
+
+    DWORD dibLen = fsize - 14;
+    BYTE* dib = buf + 14;
+
+    if (open_clipboard_retry(NULL) != 0) {
+        HWND h = ensure_clip_window();
+        if (open_clipboard_retry(h) != 0) { free(buf); H->ret_int(ctx, -7); return; }
+    }
+    EmptyClipboard();
+
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, dibLen);
+    if (!hMem) { CloseClipboard(); free(buf); H->ret_int(ctx, -8); return; }
+    void* pm = GlobalLock(hMem);
+    memcpy(pm, dib, dibLen);
+    GlobalUnlock(hMem);
+
+    BITMAPINFOHEADER* bih = (BITMAPINFOHEADER*)dib;
+    int off = dib_bits_offset(bih);
+    HDC hdc = GetDC(NULL);
+    HBITMAP hb = hdc ? CreateDIBitmap(hdc, bih, CBM_INIT, dib + off, (BITMAPINFO*)dib, DIB_RGB_COLORS) : NULL;
+    if (hdc) ReleaseDC(NULL, hdc);
+
+    BOOL okDib = SetClipboardData(CF_DIB, hMem) != NULL;
+    if (!okDib) GlobalFree(hMem);
+    if (hb && !SetClipboardData(CF_BITMAP, hb)) DeleteObject(hb);
+
+    CloseClipboard();
+    free(buf);
+    H->ret_int(ctx, okDib ? 1 : -9);
+#else
+    H->ret_int(ctx, 0);
+#endif
+}
+
+// winclip_clip_read_files() -> string
+// Reads CF_HDROP; returns the dropped file paths (UTF-8) joined by '\n'.
+static void winclip_clip_read_files(TbCtx* ctx)
+{
+#ifdef _WIN32
+    HWND hwnd = ensure_clip_window();
+    if (open_clipboard_retry(hwnd) != 0) { H->ret_string(ctx, "", 0); return; }
+    HDROP hd = (HDROP)GetClipboardData(CF_HDROP);
+    if (!hd) { CloseClipboard(); H->ret_string(ctx, "", 0); return; }
+
+    UINT n = DragQueryFileW(hd, 0xFFFFFFFF, NULL, 0);
+    size_t cap = 256, used = 0;
+    char* out = (char*)malloc(cap);
+    if (!out) { CloseClipboard(); H->ret_string(ctx, "", 0); return; }
+    out[0] = '\0';
+    for (UINT i = 0; i < n; i++) {
+        UINT wl = DragQueryFileW(hd, i, NULL, 0);
+        if (wl == 0) continue;
+        wchar_t* wp = (wchar_t*)malloc((wl + 1) * sizeof(wchar_t));
+        if (!wp) continue;
+        UINT got = DragQueryFileW(hd, i, wp, wl + 1);
+        int u8 = WideCharToMultiByte(CP_UTF8, 0, wp, got, NULL, 0, NULL, NULL);
+        if (u8 > 0) {
+            size_t need = used + (used > 0 ? 1 : 0) + (size_t)u8 + 1;
+            if (need > cap) {
+                while (cap < need) cap *= 2;
+                char* no = (char*)realloc(out, cap);
+                if (!no) { free(wp); break; }
+                out = no;
+            }
+            if (used > 0) out[used++] = '\n';
+            WideCharToMultiByte(CP_UTF8, 0, wp, got, out + used, u8, NULL, NULL);
+            used += (size_t)u8;
+            out[used] = '\0';
+        }
+        free(wp);
+    }
+    CloseClipboard();
+    H->ret_string(ctx, out, (int)used);
+    free(out);
+#else
+    H->ret_string(ctx, "", 0);
+#endif
+}
+
+// winclip_clip_write_files(paths) -> int
+// `paths` is a UTF-8 list of file paths joined by '\n'. Builds a DROPFILES
+// (CF_HDROP) payload and places it on the clipboard. 1 on success.
+static void winclip_clip_write_files(TbCtx* ctx)
+{
+#ifdef _WIN32
+    int len = 0;
+    const char* paths = H->arg_string(ctx, 0, &len);
+    if (!paths || len <= 0) { H->ret_int(ctx, -1); return; }
+
+    size_t wcap = 256, wused = 0;
+    wchar_t* wl = (wchar_t*)malloc(wcap * sizeof(wchar_t));
+    if (!wl) { H->ret_int(ctx, -2); return; }
+    int segStart = 0;
+    for (int k = 0; k <= len; k++) {
+        if (k == len || paths[k] == '\n') {
+            int segLen = k - segStart;
+            if (segLen > 0) {
+                int wn = MultiByteToWideChar(CP_UTF8, 0, paths + segStart, segLen, NULL, 0);
+                if (wn > 0) {
+                    if (wused + (size_t)wn + 2 > wcap) {
+                        while (wcap < wused + (size_t)wn + 2) wcap *= 2;
+                        wchar_t* nw = (wchar_t*)realloc(wl, wcap * sizeof(wchar_t));
+                        if (!nw) break;
+                        wl = nw;
+                    }
+                    MultiByteToWideChar(CP_UTF8, 0, paths + segStart, segLen, wl + wused, wn);
+                    wused += (size_t)wn;
+                    wl[wused++] = L'\0';
+                }
+            }
+            segStart = k + 1;
+        }
+    }
+    if (wused == 0) { free(wl); H->ret_int(ctx, -3); return; }
+    wl[wused++] = L'\0';   // double-NUL terminates the file list
+
+    TB_DROPFILES df; ZeroMemory(&df, sizeof(df));
+    df.pFiles = sizeof(TB_DROPFILES);
+    df.fWide = TRUE;
+    size_t total = sizeof(TB_DROPFILES) + wused * sizeof(wchar_t);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, total);
+    if (!hMem) { free(wl); H->ret_int(ctx, -4); return; }
+    BYTE* pm = (BYTE*)GlobalLock(hMem);
+    memcpy(pm, &df, sizeof(df));
+    memcpy(pm + sizeof(TB_DROPFILES), wl, wused * sizeof(wchar_t));
+    GlobalUnlock(hMem);
+    free(wl);
+
+    if (open_clipboard_retry(NULL) != 0) {
+        HWND h = ensure_clip_window();
+        if (open_clipboard_retry(h) != 0) { GlobalFree(hMem); H->ret_int(ctx, -5); return; }
+    }
+    EmptyClipboard();
+    if (!SetClipboardData(CF_HDROP, hMem)) {
+        GlobalFree(hMem); CloseClipboard(); H->ret_int(ctx, -6); return;
+    }
     CloseClipboard();
     H->ret_int(ctx, 1);
 #else
@@ -735,6 +1083,11 @@ static void winclip_tray_remove(TbCtx* ctx)
     X(winclip_clip_read,         0, winclip_clip_read)         \
     X(winclip_clip_write,        1, winclip_clip_write)        \
     X(winclip_clip_debug,        0, winclip_clip_debug)        \
+    X(winclip_clip_format,       0, winclip_clip_format)       \
+    X(winclip_clip_save_image,   1, winclip_clip_save_image)   \
+    X(winclip_clip_write_image,  1, winclip_clip_write_image)  \
+    X(winclip_clip_read_files,   0, winclip_clip_read_files)   \
+    X(winclip_clip_write_files,  1, winclip_clip_write_files)  \
     X(winclip_owner_title,       0, winclip_owner_title)       \
     X(winclip_owner_proc,        0, winclip_owner_proc)        \
     X(winclip_hotkey_register,   2, winclip_hotkey_register)   \

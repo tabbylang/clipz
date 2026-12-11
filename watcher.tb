@@ -22,10 +22,17 @@ var bool   _running         = false   // 后台循环是否运行
 var int    _poll_ms         = 300     // 轮询间隔（毫秒），start() 时从 config 读取
 var int    _last_seq        = 0       // 上一次处理过的剪贴板序列号
 
-// 防自激标记（§10.3）：最近一次「本程序写入」内容的 hash 与时间戳
-var string _self_hash       = ``      // 空 = 尚无自写标记
+// 非文本格式采集开关（start() 时从 config 读取，缺省 true）
+var bool   _cap_image       = true    // 采集图片（落盘 data/blobs）
+var bool   _cap_files       = true    // 采集文件（CF_HDROP 路径列表）
+var bool   _cap_rich        = true    // 采集富文本（false 时退化为纯文本记录）
+
+// 防自激标记（§10.3）：最近一次「本程序写入」内容的去重指纹与时间戳。
+// 指纹按内容类型统一为一个 key 字符串：
+//   文本/富文本 = hash_of(text)，图片 = blob 字节 hash，文件 = hash_of(paths)。
+var string _self_key        = ``      // 空 = 尚无自写标记
 var int    _self_ts         = 0       // 自写发生时的 timestamp_ms()
-var int    _self_window_ms  = 1500    // 时间窗：命中 hash 且距写入 <= 此值才判为自激
+var int    _self_window_ms  = 1500    // 时间窗：命中 key 且距写入 <= 此值才判为自激
 
 // 新记录通知（可选）：非空时 poll_once 记录成功后 gui.post(该函数名, id)
 var string _on_record       = ``
@@ -40,50 +47,164 @@ function hash_of(text) :
     return sha256_bytes(str_to_bytes(text))
 }
 
+// 读一个 bool 配置项，缺失/类型不符时回退默认值（对旧 cfg 稳健）
+function _cfg_bool(key, dflt) :
+{
+    var any v = config.get(key)
+    if (type_of(v) == `bool`) {
+        return v
+    }
+    return dflt
+}
+
 // ---------------------------------------------------------------------------
 // 防自激（§10.3）
 // ---------------------------------------------------------------------------
 
-// 回填剪贴板前调用：记住「这条内容是本程序写入的」，供监视任务跳过。
-// 由 panel 的 on_item_click 在 winclip.clip_write 之前调用（M5）。
-function mark_self_write(text) :
+// 回填剪贴板前调用：记住「这条内容的指纹是本程序写入的」，供监视任务跳过。
+// 通用 key 版：panel 回填图片/文件时用记录里存的 hash 直接标记。
+function mark_self_write_key(key) :
 {
-    _self_hash = hash_of(text)
-    _self_ts   = timestamp_ms()
+    _self_key = key
+    _self_ts  = timestamp_ms()
     return 1
 }
 
 // 清除自写标记（例如退出回填流程后）
 function clear_self_write() :
 {
-    _self_hash = ``
-    _self_ts   = 0
+    _self_key = ``
+    _self_ts  = 0
     return 1
 }
 
-// 判断 text 是否为本程序刚写入的内容（hash 命中且落在时间窗内）
-function is_self_write(text) :
+// 判断 key 是否为本程序刚写入的内容（命中且落在时间窗内）
+function is_self_write_key(key) :
 {
-    if (str_len(_self_hash) == 0) {
+    if (str_len(_self_key) == 0) {
         return false
     }
-    if (hash_of(text) != _self_hash) {
+    if (type_of(key) != `string` || key != _self_key) {
         return false
     }
     var int now = timestamp_ms()
     return (now - _self_ts) <= _self_window_ms
 }
 
+// 文本便捷版（M3 起沿用；内部转成 hash key）：回填文本/富文本前标记
+function mark_self_write(text) :
+{
+    return mark_self_write_key(hash_of(text))
+}
+
+// 文本便捷版：判断 text 是否为本程序刚写入的内容
+function is_self_write(text) :
+{
+    return is_self_write_key(hash_of(text))
+}
+
+
 // ---------------------------------------------------------------------------
 // 采集（单次轮询）
 // ---------------------------------------------------------------------------
 
+// 记录成功后经 gui.post 通知主线程刷新（gui.post 是唯一可在 emit 任务里调用的
+// gui 函数）。返回传入的 id，便于采集函数直接 return _notify(id)。
+function _notify(id) :
+{
+    if (id > 0 && str_len(_on_record) > 0) {
+        gui.post(_on_record, id)
+    }
+    return id
+}
+
+// 采集文本 / 富文本：读 CF_UNICODETEXT，命中自写标记则跳过，否则入库。
+// kind 为 `text` 或 `rich`（富文本仅标注，内容仍是纯文本，回填也只写纯文本）。
+function _capture_text(kind) :
+{
+    var string txt = winclip.clip_read()
+    if (str_len(txt) == 0) {
+        return 0
+    }
+    if (is_self_write_key(hash_of(txt))) {
+        return 0
+    }
+    // 采集时机：读到内容后立即取来源窗口，早于任何 GUI 唤起（§4.4）
+    var string title = winclip.owner_title()
+    var string proc  = winclip.owner_proc()
+    var int id = store.record(txt, title, proc, timestamp_ms(), kind)
+    return _notify(id)
+}
+
+// 采集文件（CF_HDROP）：把路径列表（`\n` 连接）作为 content 入库，kind=`files`。
+// 去重指纹 = hash_of(paths)，与 panel 回填时的自写标记一致。
+function _capture_files() :
+{
+    var string paths = winclip.clip_read_files()
+    if (str_len(paths) == 0) {
+        return 0
+    }
+    var string key = hash_of(paths)
+    if (is_self_write_key(key)) {
+        return 0
+    }
+    var string title = winclip.owner_title()
+    var string proc  = winclip.owner_proc()
+    var int id = store.record(paths, title, proc, timestamp_ms(), `files`, ``, key)
+    return _notify(id)
+}
+
+// 采集图片（CF_DIB/CF_BITMAP）：插件把图片存成临时 BMP → 读回字节算 SHA-256 →
+// 命中自写标记则丢弃；否则以 <hash>.bmp 内容寻址落到 data/blobs（天然去重），
+// content 存展示用标题（图片 W×H），blob_path 存相对文件名，去重指纹 = 图片字节 hash。
+function _capture_image() :
+{
+    var string blobs = store.blobs_dir()
+    var string tmp   = blobs + `/_cap.bmp`
+    var any r = winclip.clip_save_image(tmp)
+    if (type_of(r) != `dict`) {
+        if (file_exists(tmp) == 1) { file_delete(tmp) }
+        return 0
+    }
+    var any oka = dict_get(r, `ok`)
+    if (type_of(oka) != `int` || oka != 1) {
+        if (file_exists(tmp) == 1) { file_delete(tmp) }
+        return 0
+    }
+    var stream data = file_read_stream(tmp)
+    var string key = sha256_bytes(data)
+    if (is_self_write_key(key)) {
+        file_delete(tmp)
+        return 0
+    }
+    var string rel = key + `.bmp`
+    var string final = blobs + `/` + rel
+    if (file_exists(final) == 0) {
+        file_write_stream(final, data)
+    }
+    file_delete(tmp)
+
+    var any wv = dict_get(r, `width`)
+    var any hv = dict_get(r, `height`)
+    var int w = 0
+    var int h = 0
+    if (type_of(wv) == `int`) { w = wv }
+    if (type_of(hv) == `int`) { h = hv }
+    var string caption = `图片 ` + int_to_str(w) + `×` + int_to_str(h)
+
+    var string title = winclip.owner_title()
+    var string proc  = winclip.owner_proc()
+    var int id = store.record(caption, title, proc, timestamp_ms(), `image`, rel, key)
+    return _notify(id)
+}
+
 // 处理一次剪贴板状态：
 //   序列号未变 → 直接返回 0；
-//   序列号变化 → 先推进 _last_seq（消费掉这次变化，避免重复处理），再决定是否入库：
-//     · 无文本（非 CF_UNICODETEXT）→ 跳过；
-//     · 命中自写标记 → 跳过（防自激）；
-//     · 否则读取来源窗口标题/进程名，store.record 入库。
+//   序列号变化 → 先推进 _last_seq（消费掉这次变化，避免重复处理），再按格式分流：
+//     · winclip.clip_format() 探测 files / image / rich / text / 无；
+//     · 无（``）→ 跳过；
+//     · image/files 受对应采集开关控制；rich 关闭时退化为 text；
+//     · 各采集函数内部处理自写标记（防自激）与来源窗口采集。
 // 返回：新入库/复用的 id（>0），或未入库时的 0。
 function poll_once() :
 {
@@ -93,25 +214,28 @@ function poll_once() :
     }
     _last_seq = seq
 
-    var string txt = winclip.clip_read()
-    if (str_len(txt) == 0) {
+    var string fmt = winclip.clip_format()
+    if (str_len(fmt) == 0) {
         return 0
     }
-    if (is_self_write(txt)) {
-        return 0
+    if (fmt == `image`) {
+        if (_cap_image == false) {
+            return 0
+        }
+        return _capture_image()
     }
-
-    // 采集时机：读到文本后立即取来源窗口，早于任何 GUI 唤起（§4.4）
-    var string title = winclip.owner_title()
-    var string proc  = winclip.owner_proc()
-
-    var int id = store.record(txt, title, proc, timestamp_ms())
-    if (id > 0 && str_len(_on_record) > 0) {
-        // gui.post 是唯一可在 emit 任务里调用的 gui 函数，把刷新排到主线程
-        gui.post(_on_record, id)
+    if (fmt == `files`) {
+        if (_cap_files == false) {
+            return 0
+        }
+        return _capture_files()
     }
-    return id
+    if (fmt == `rich` && _cap_rich == false) {
+        fmt = `text`
+    }
+    return _capture_text(fmt)
 }
+
 
 // ---------------------------------------------------------------------------
 // 生命周期
@@ -125,6 +249,9 @@ function start() :
     if (_poll_ms <= 0) {
         _poll_ms = 300
     }
+    _cap_image = _cfg_bool(`capture_image`, true)
+    _cap_files = _cfg_bool(`capture_files`, true)
+    _cap_rich  = _cfg_bool(`capture_rich`, true)
     _last_seq = winclip.clip_seq()
     _running  = true
     return 1

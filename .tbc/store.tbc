@@ -252,7 +252,345 @@ V,1
 1,1
 2,}
 5,}
-0,60
+0,64
+1,5
+2,function blobs_dir() :
+3,function
+3,blobs_dir
+5,(
+5,)
+5,:
+0,65
+1,1
+2,{
+5,{
+0,66
+1,4
+2,return _root + `/data/blobs`
+3,return
+3,_root
+5,+
+7,/data/blobs
+0,67
+1,1
+2,}
+5,}
+0,70
+1,6
+2,function blob_path(rel) :
+3,function
+3,blob_path
+5,(
+3,rel
+5,)
+5,:
+0,71
+1,1
+2,{
+5,{
+0,72
+1,17
+2,if (type_of(rel) != `string` || str_len(rel) == 0) {
+3,if
+5,(
+3,type_of
+5,(
+3,rel
+5,)
+5,!=
+7,string
+5,||
+3,str_len
+5,(
+3,rel
+5,)
+5,==
+6,0
+5,)
+5,{
+0,73
+1,2
+2,return ``
+3,return
+7,
+0,74
+1,1
+2,}
+5,}
+0,75
+1,8
+2,return blobs_dir() + `/` + rel
+3,return
+3,blobs_dir
+5,(
+5,)
+5,+
+7,/
+5,+
+3,rel
+0,76
+1,1
+2,}
+5,}
+0,79
+1,6
+2,function _delete_blob(rel) :
+3,function
+3,_delete_blob
+5,(
+3,rel
+5,)
+5,:
+0,80
+1,1
+2,{
+5,{
+0,81
+1,8
+2,var string p = blob_path(rel)
+3,var
+3,string
+3,p
+5,=
+3,blob_path
+5,(
+3,rel
+5,)
+0,82
+1,10
+2,if (str_len(p) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,p
+5,)
+5,==
+6,0
+5,)
+5,{
+0,83
+1,2
+2,return 0
+3,return
+6,0
+0,84
+1,1
+2,}
+5,}
+0,85
+1,10
+2,if (file_exists(p) == 1) {
+3,if
+5,(
+3,file_exists
+5,(
+3,p
+5,)
+5,==
+6,1
+5,)
+5,{
+0,86
+1,4
+2,file_delete(p)
+3,file_delete
+5,(
+3,p
+5,)
+0,87
+1,1
+2,}
+5,}
+0,88
+1,2
+2,return 1
+3,return
+6,1
+0,89
+1,1
+2,}
+5,}
+0,92
+1,5
+2,function _purge_blobs() :
+3,function
+3,_purge_blobs
+5,(
+5,)
+5,:
+0,93
+1,1
+2,{
+5,{
+0,94
+1,7
+2,var string d = blobs_dir()
+3,var
+3,string
+3,d
+5,=
+3,blobs_dir
+5,(
+5,)
+0,95
+1,8
+2,var string listing = dir_list(d)
+3,var
+3,string
+3,listing
+5,=
+3,dir_list
+5,(
+3,d
+5,)
+0,96
+1,10
+2,if (str_len(listing) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,listing
+5,)
+5,==
+6,0
+5,)
+5,{
+0,97
+1,2
+2,return 0
+3,return
+6,0
+0,98
+1,1
+2,}
+5,}
+0,99
+1,10
+2,var list names = str_split(listing, `,`)
+3,var
+3,list
+3,names
+5,=
+3,str_split
+5,(
+3,listing
+5,,
+7,,
+5,)
+0,100
+1,5
+2,var int i = 0
+3,var
+3,int
+3,i
+5,=
+6,0
+0,101
+1,10
+2,while (i < list_size(names)) {
+3,while
+5,(
+3,i
+5,<
+3,list_size
+5,(
+3,names
+5,)
+5,)
+5,{
+0,102
+1,13
+2,var string nm = str_trim(list_get(names, i))
+3,var
+3,string
+3,nm
+5,=
+3,str_trim
+5,(
+3,list_get
+5,(
+3,names
+5,,
+3,i
+5,)
+5,)
+0,103
+1,10
+2,if (str_len(nm) > 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,nm
+5,)
+5,>
+6,0
+5,)
+5,{
+0,104
+1,9
+2,var string p = d + `/` + nm
+3,var
+3,string
+3,p
+5,=
+3,d
+5,+
+7,/
+5,+
+3,nm
+0,105
+1,10
+2,if (file_exists(p) == 1) {
+3,if
+5,(
+3,file_exists
+5,(
+3,p
+5,)
+5,==
+6,1
+5,)
+5,{
+0,106
+1,4
+2,file_delete(p)
+3,file_delete
+5,(
+3,p
+5,)
+0,107
+1,1
+2,}
+5,}
+0,108
+1,1
+2,}
+5,}
+0,109
+1,5
+2,i = i + 1
+3,i
+5,=
+3,i
+5,+
+6,1
+0,110
+1,1
+2,}
+5,}
+0,111
+1,2
+2,return 1
+3,return
+6,1
+0,112
+1,1
+2,}
+5,}
+0,115
 1,5
 2,function _create_schema() :
 3,function
@@ -260,20 +598,20 @@ V,1
 5,(
 5,)
 5,:
-0,61
+0,116
 1,1
 2,{
 5,{
-0,62
+0,117
 1,6
-2,sqlite_exec(_db, `CREATE TABLE IF NOT EXISTS clips(\n  id        INTEGER PRIMARY KEY AUTOINCREMENT,\n  content   TEXT NOT NULL,\n  win_title TEXT DEFAULT '',\n  win_proc  TEXT DEFAULT '',\n  created   INTEGER NOT NULL,\n  hash      TEXT NOT NULL\n)`)
+2,sqlite_exec(_db, `CREATE TABLE IF NOT EXISTS clips(\n  id        INTEGER PRIMARY KEY AUTOINCREMENT,\n  content   TEXT NOT NULL,\n  win_title TEXT DEFAULT '',\n  win_proc  TEXT DEFAULT '',\n  created   INTEGER NOT NULL,\n  hash      TEXT NOT NULL,\n  kind      TEXT DEFAULT 'text',\n  blob_path TEXT DEFAULT ''\n)`)
 3,sqlite_exec
 5,(
 3,_db
 5,,
-7,CREATE TABLE IF NOT EXISTS clips(\n  id        INTEGER PRIMARY KEY AUTOINCREMENT,\n  content   TEXT NOT NULL,\n  win_title TEXT DEFAULT '',\n  win_proc  TEXT DEFAULT '',\n  created   INTEGER NOT NULL,\n  hash      TEXT NOT NULL\n)
+7,CREATE TABLE IF NOT EXISTS clips(\n  id        INTEGER PRIMARY KEY AUTOINCREMENT,\n  content   TEXT NOT NULL,\n  win_title TEXT DEFAULT '',\n  win_proc  TEXT DEFAULT '',\n  created   INTEGER NOT NULL,\n  hash      TEXT NOT NULL,\n  kind      TEXT DEFAULT 'text',\n  blob_path TEXT DEFAULT ''\n)
 5,)
-0,70
+0,127
 1,6
 2,sqlite_exec(_db, `CREATE INDEX IF NOT EXISTS idx_clips_created ON clips(created DESC)`)
 3,sqlite_exec
@@ -282,7 +620,7 @@ V,1
 5,,
 7,CREATE INDEX IF NOT EXISTS idx_clips_created ON clips(created DESC)
 5,)
-0,71
+0,128
 1,6
 2,sqlite_exec(_db, `CREATE INDEX IF NOT EXISTS idx_clips_hash ON clips(hash)`)
 3,sqlite_exec
@@ -291,7 +629,7 @@ V,1
 5,,
 7,CREATE INDEX IF NOT EXISTS idx_clips_hash ON clips(hash)
 5,)
-0,74
+0,131
 1,6
 2,sqlite_exec(_db, `CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(\n  content, win_title, content='clips', content_rowid='id'\n)`)
 3,sqlite_exec
@@ -300,7 +638,7 @@ V,1
 5,,
 7,CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(\n  content, win_title, content='clips', content_rowid='id'\n)
 5,)
-0,79
+0,136
 1,6
 2,sqlite_exec(_db, `CREATE TRIGGER IF NOT EXISTS clips_fts_ai AFTER INSERT ON clips BEGIN\n  INSERT INTO clips_fts(rowid, content, win_title) VALUES (new.id, new.content, new.win_title);\nEND`)
 3,sqlite_exec
@@ -309,7 +647,7 @@ V,1
 5,,
 7,CREATE TRIGGER IF NOT EXISTS clips_fts_ai AFTER INSERT ON clips BEGIN\n  INSERT INTO clips_fts(rowid, content, win_title) VALUES (new.id, new.content, new.win_title);\nEND
 5,)
-0,82
+0,139
 1,6
 2,sqlite_exec(_db, `CREATE TRIGGER IF NOT EXISTS clips_fts_ad AFTER DELETE ON clips BEGIN\n  INSERT INTO clips_fts(clips_fts, rowid, content, win_title) VALUES('delete', old.id, old.content, old.win_title);\nEND`)
 3,sqlite_exec
@@ -318,7 +656,7 @@ V,1
 5,,
 7,CREATE TRIGGER IF NOT EXISTS clips_fts_ad AFTER DELETE ON clips BEGIN\n  INSERT INTO clips_fts(clips_fts, rowid, content, win_title) VALUES('delete', old.id, old.content, old.win_title);\nEND
 5,)
-0,85
+0,142
 1,6
 2,sqlite_exec(_db, `CREATE TRIGGER IF NOT EXISTS clips_fts_au AFTER UPDATE ON clips BEGIN\n  INSERT INTO clips_fts(clips_fts, rowid, content, win_title) VALUES('delete', old.id, old.content, old.win_title);\n  INSERT INTO clips_fts(rowid, content, win_title) VALUES (new.id, new.content, new.win_title);\nEND`)
 3,sqlite_exec
@@ -327,16 +665,238 @@ V,1
 5,,
 7,CREATE TRIGGER IF NOT EXISTS clips_fts_au AFTER UPDATE ON clips BEGIN\n  INSERT INTO clips_fts(clips_fts, rowid, content, win_title) VALUES('delete', old.id, old.content, old.win_title);\n  INSERT INTO clips_fts(rowid, content, win_title) VALUES (new.id, new.content, new.win_title);\nEND
 5,)
-0,89
+0,146
 1,2
 2,return 1
 3,return
 6,1
-0,90
+0,147
 1,1
 2,}
 5,}
-0,93
+0,151
+1,5
+2,function _migrate_schema() :
+3,function
+3,_migrate_schema
+5,(
+5,)
+5,:
+0,152
+1,1
+2,{
+5,{
+0,153
+1,10
+2,var any cols = sqlite_query(_db, `PRAGMA table_info(clips)`)
+3,var
+3,any
+3,cols
+5,=
+3,sqlite_query
+5,(
+3,_db
+5,,
+7,PRAGMA table_info(clips)
+5,)
+0,154
+1,10
+2,if (type_of(cols) == `notfound`) {
+3,if
+5,(
+3,type_of
+5,(
+3,cols
+5,)
+5,==
+7,notfound
+5,)
+5,{
+0,155
+1,2
+2,return 0
+3,return
+6,0
+0,156
+1,1
+2,}
+5,}
+0,157
+1,5
+2,var bool has_kind = false
+3,var
+3,bool
+3,has_kind
+5,=
+3,false
+0,158
+1,5
+2,var bool has_blob = false
+3,var
+3,bool
+3,has_blob
+5,=
+3,false
+0,159
+1,5
+2,var int i = 0
+3,var
+3,int
+3,i
+5,=
+6,0
+0,160
+1,10
+2,while (i < list_size(cols)) {
+3,while
+5,(
+3,i
+5,<
+3,list_size
+5,(
+3,cols
+5,)
+5,)
+5,{
+0,161
+1,10
+2,var dict c = list_get(cols, i)
+3,var
+3,dict
+3,c
+5,=
+3,list_get
+5,(
+3,cols
+5,,
+3,i
+5,)
+0,162
+1,10
+2,var any nm = dict_get(c, `name`)
+3,var
+3,any
+3,nm
+5,=
+3,dict_get
+5,(
+3,c
+5,,
+7,name
+5,)
+0,163
+1,10
+2,if (type_of(nm) == `string`) {
+3,if
+5,(
+3,type_of
+5,(
+3,nm
+5,)
+5,==
+7,string
+5,)
+5,{
+0,164
+1,11
+2,if (nm == `kind`)      { has_kind = true }
+3,if
+5,(
+3,nm
+5,==
+7,kind
+5,)
+5,{
+3,has_kind
+5,=
+3,true
+5,}
+0,165
+1,11
+2,if (nm == `blob_path`) { has_blob = true }
+3,if
+5,(
+3,nm
+5,==
+7,blob_path
+5,)
+5,{
+3,has_blob
+5,=
+3,true
+5,}
+0,166
+1,1
+2,}
+5,}
+0,167
+1,5
+2,i = i + 1
+3,i
+5,=
+3,i
+5,+
+6,1
+0,168
+1,1
+2,}
+5,}
+0,169
+1,7
+2,if (has_kind == false) {
+3,if
+5,(
+3,has_kind
+5,==
+3,false
+5,)
+5,{
+0,170
+1,6
+2,sqlite_exec(_db, `ALTER TABLE clips ADD COLUMN kind TEXT DEFAULT 'text'`)
+3,sqlite_exec
+5,(
+3,_db
+5,,
+7,ALTER TABLE clips ADD COLUMN kind TEXT DEFAULT 'text'
+5,)
+0,171
+1,1
+2,}
+5,}
+0,172
+1,7
+2,if (has_blob == false) {
+3,if
+5,(
+3,has_blob
+5,==
+3,false
+5,)
+5,{
+0,173
+1,6
+2,sqlite_exec(_db, `ALTER TABLE clips ADD COLUMN blob_path TEXT DEFAULT ''`)
+3,sqlite_exec
+5,(
+3,_db
+5,,
+7,ALTER TABLE clips ADD COLUMN blob_path TEXT DEFAULT ''
+5,)
+0,174
+1,1
+2,}
+5,}
+0,175
+1,2
+2,return 1
+3,return
+6,1
+0,176
+1,1
+2,}
+5,}
+0,178
 1,5
 2,function _enforce_capacity() :
 3,function
@@ -344,11 +904,11 @@ V,1
 5,(
 5,)
 5,:
-0,94
+0,179
 1,1
 2,{
 5,{
-0,95
+0,180
 1,7
 2,if (_max_items <= 0) {
 3,if
@@ -358,16 +918,16 @@ V,1
 6,0
 5,)
 5,{
-0,96
+0,181
 1,2
 2,return 0
 3,return
 6,0
-0,97
+0,182
 1,1
 2,}
 5,}
-0,98
+0,183
 1,10
 2,var any rows = sqlite_query(_db, `SELECT COUNT(*) AS n FROM clips`)
 3,var
@@ -380,7 +940,7 @@ V,1
 5,,
 7,SELECT COUNT(*) AS n FROM clips
 5,)
-0,99
+0,184
 1,10
 2,if (type_of(rows) == `notfound`) {
 3,if
@@ -393,16 +953,16 @@ V,1
 7,notfound
 5,)
 5,{
-0,100
+0,185
 1,2
 2,return 0
 3,return
 6,0
-0,101
+0,186
 1,1
 2,}
 5,}
-0,102
+0,187
 1,10
 2,if (list_size(rows) == 0) {
 3,if
@@ -410,472 +970,6 @@ V,1
 3,list_size
 5,(
 3,rows
-5,)
-5,==
-6,0
-5,)
-5,{
-0,103
-1,2
-2,return 0
-3,return
-6,0
-0,104
-1,1
-2,}
-5,}
-0,105
-1,10
-2,var dict r0 = list_get(rows, 0)
-3,var
-3,dict
-3,r0
-5,=
-3,list_get
-5,(
-3,rows
-5,,
-6,0
-5,)
-0,106
-1,10
-2,var int n = dict_get(r0, `n`)
-3,var
-3,int
-3,n
-5,=
-3,dict_get
-5,(
-3,r0
-5,,
-7,n
-5,)
-0,107
-1,7
-2,if (n <= _max_items) {
-3,if
-5,(
-3,n
-5,<=
-3,_max_items
-5,)
-5,{
-0,108
-1,2
-2,return 0
-3,return
-6,0
-0,109
-1,1
-2,}
-5,}
-0,110
-1,7
-2,var int excess = n - _max_items
-3,var
-3,int
-3,excess
-5,=
-3,n
-5,-
-3,_max_items
-0,111
-1,7
-2,var list p = list_new()
-3,var
-3,list
-3,p
-5,=
-3,list_new
-5,(
-5,)
-0,112
-1,6
-2,list_push(p, excess)
-3,list_push
-5,(
-3,p
-5,,
-3,excess
-5,)
-0,113
-1,8
-2,sqlite_exec(_db, `DELETE FROM clips WHERE id IN (SELECT id FROM clips ORDER BY created ASC, id ASC LIMIT ?)`, p)
-3,sqlite_exec
-5,(
-3,_db
-5,,
-7,DELETE FROM clips WHERE id IN (SELECT id FROM clips ORDER BY created ASC, id ASC LIMIT ?)
-5,,
-3,p
-5,)
-0,114
-1,2
-2,return excess
-3,return
-3,excess
-0,115
-1,1
-2,}
-5,}
-0,124
-1,6
-2,function init(root) :
-3,function
-3,init
-5,(
-3,root
-5,)
-5,:
-0,125
-1,1
-2,{
-5,{
-0,127
-1,8
-2,_max_items = config.get(`max_items`)
-3,_max_items
-5,=
-3,config
-5,.
-3,get
-5,(
-7,max_items
-5,)
-0,128
-1,10
-2,var int kb = config.get(`max_content_kb`)
-3,var
-3,int
-3,kb
-5,=
-3,config
-5,.
-3,get
-5,(
-7,max_content_kb
-5,)
-0,129
-1,5
-2,_max_bytes = kb * 1024
-3,_max_bytes
-5,=
-3,kb
-5,*
-6,1024
-0,130
-1,8
-2,_move_top  = config.get(`dedup_move_top`)
-3,_move_top
-5,=
-3,config
-5,.
-3,get
-5,(
-7,dedup_move_top
-5,)
-0,133
-1,5
-2,var string base = root
-3,var
-3,string
-3,base
-5,=
-3,root
-0,134
-1,10
-2,if (str_len(base) == 0) {
-3,if
-5,(
-3,str_len
-5,(
-3,base
-5,)
-5,==
-6,0
-5,)
-5,{
-0,135
-1,8
-2,base = config.get(`home`)
-3,base
-5,=
-3,config
-5,.
-3,get
-5,(
-7,home
-5,)
-0,136
-1,1
-2,}
-5,}
-0,137
-1,10
-2,if (str_len(base) == 0) {
-3,if
-5,(
-3,str_len
-5,(
-3,base
-5,)
-5,==
-6,0
-5,)
-5,{
-0,138
-1,5
-2,base = dir_current()
-3,base
-5,=
-3,dir_current
-5,(
-5,)
-0,139
-1,1
-2,}
-5,}
-0,140
-1,3
-2,_root = base
-3,_root
-5,=
-3,base
-0,142
-1,7
-2,var string datadir = base + `/data`
-3,var
-3,string
-3,datadir
-5,=
-3,base
-5,+
-7,/data
-0,143
-1,4
-2,dir_create(datadir)
-3,dir_create
-5,(
-3,datadir
-5,)
-0,145
-1,7
-2,var string dbpath = datadir + `/clipz.db`
-3,var
-3,string
-3,dbpath
-5,=
-3,datadir
-5,+
-7,/clipz.db
-0,146
-1,6
-2,_db = sqlite_open(dbpath)
-3,_db
-5,=
-3,sqlite_open
-5,(
-3,dbpath
-5,)
-0,147
-1,7
-2,if (_db == 0) {
-3,if
-5,(
-3,_db
-5,==
-6,0
-5,)
-5,{
-0,148
-1,2
-2,return 0
-3,return
-6,0
-0,149
-1,1
-2,}
-5,}
-0,150
-1,5
-2,_mtx = mutex_create()
-3,_mtx
-5,=
-3,mutex_create
-5,(
-5,)
-0,151
-1,3
-2,_create_schema()
-3,_create_schema
-5,(
-5,)
-0,152
-1,2
-2,return 1
-3,return
-6,1
-0,153
-1,1
-2,}
-5,}
-0,156
-1,5
-2,function close() :
-3,function
-3,close
-5,(
-5,)
-5,:
-0,157
-1,1
-2,{
-5,{
-0,158
-1,7
-2,if (_db != 0) {
-3,if
-5,(
-3,_db
-5,!=
-6,0
-5,)
-5,{
-0,159
-1,4
-2,sqlite_close(_db)
-3,sqlite_close
-5,(
-3,_db
-5,)
-0,160
-1,3
-2,_db = 0
-3,_db
-5,=
-6,0
-0,161
-1,1
-2,}
-5,}
-0,162
-1,7
-2,if (_mtx != 0) {
-3,if
-5,(
-3,_mtx
-5,!=
-6,0
-5,)
-5,{
-0,163
-1,4
-2,mutex_destroy(_mtx)
-3,mutex_destroy
-5,(
-3,_mtx
-5,)
-0,164
-1,3
-2,_mtx = 0
-3,_mtx
-5,=
-6,0
-0,165
-1,1
-2,}
-5,}
-0,166
-1,2
-2,return 1
-3,return
-6,1
-0,167
-1,1
-2,}
-5,}
-0,170
-1,5
-2,function db_path() :
-3,function
-3,db_path
-5,(
-5,)
-5,:
-0,171
-1,1
-2,{
-5,{
-0,172
-1,4
-2,return _root + `/data/clipz.db`
-3,return
-3,_root
-5,+
-7,/data/clipz.db
-0,173
-1,1
-2,}
-5,}
-0,181
-1,12
-2,function record(content, title, proc, ts) :
-3,function
-3,record
-5,(
-3,content
-5,,
-3,title
-5,,
-3,proc
-5,,
-3,ts
-5,)
-5,:
-0,182
-1,1
-2,{
-5,{
-0,183
-1,7
-2,if (_db == 0) {
-3,if
-5,(
-3,_db
-5,==
-6,0
-5,)
-5,{
-0,184
-1,2
-2,return 0
-3,return
-6,0
-0,185
-1,1
-2,}
-5,}
-0,186
-1,10
-2,var string body = _truncate(content, _max_bytes)
-3,var
-3,string
-3,body
-5,=
-3,_truncate
-5,(
-3,content
-5,,
-3,_max_bytes
-5,)
-0,187
-1,10
-2,if (str_len(body) == 0) {
-3,if
-5,(
-3,str_len
-5,(
-3,body
 5,)
 5,==
 6,0
@@ -891,24 +985,721 @@ V,1
 2,}
 5,}
 0,190
+1,10
+2,var dict r0 = list_get(rows, 0)
+3,var
+3,dict
+3,r0
+5,=
+3,list_get
+5,(
+3,rows
+5,,
+6,0
+5,)
+0,191
+1,10
+2,var int n = dict_get(r0, `n`)
+3,var
+3,int
+3,n
+5,=
+3,dict_get
+5,(
+3,r0
+5,,
+7,n
+5,)
+0,192
+1,7
+2,if (n <= _max_items) {
+3,if
+5,(
+3,n
+5,<=
+3,_max_items
+5,)
+5,{
+0,193
+1,2
+2,return 0
+3,return
+6,0
+0,194
+1,1
+2,}
+5,}
+0,195
+1,7
+2,var int excess = n - _max_items
+3,var
+3,int
+3,excess
+5,=
+3,n
+5,-
+3,_max_items
+0,197
+1,15
+2,var any doomed = sqlite_query(_db, `SELECT blob_path FROM clips ORDER BY created ASC, id ASC LIMIT ?`, _mkparams1(excess))
+3,var
+3,any
+3,doomed
+5,=
+3,sqlite_query
+5,(
+3,_db
+5,,
+7,SELECT blob_path FROM clips ORDER BY created ASC, id ASC LIMIT ?
+5,,
+3,_mkparams1
+5,(
+3,excess
+5,)
+5,)
+0,198
+1,10
+2,if (type_of(doomed) != `notfound`) {
+3,if
+5,(
+3,type_of
+5,(
+3,doomed
+5,)
+5,!=
+7,notfound
+5,)
+5,{
+0,199
+1,5
+2,var int j = 0
+3,var
+3,int
+3,j
+5,=
+6,0
+0,200
+1,10
+2,while (j < list_size(doomed)) {
+3,while
+5,(
+3,j
+5,<
+3,list_size
+5,(
+3,doomed
+5,)
+5,)
+5,{
+0,201
+1,10
+2,var dict dr = list_get(doomed, j)
+3,var
+3,dict
+3,dr
+5,=
+3,list_get
+5,(
+3,doomed
+5,,
+3,j
+5,)
+0,202
+1,9
+2,_delete_blob(dict_get(dr, `blob_path`))
+3,_delete_blob
+5,(
+3,dict_get
+5,(
+3,dr
+5,,
+7,blob_path
+5,)
+5,)
+0,203
+1,5
+2,j = j + 1
+3,j
+5,=
+3,j
+5,+
+6,1
+0,204
+1,1
+2,}
+5,}
+0,205
+1,1
+2,}
+5,}
+0,206
+1,7
+2,var list p = list_new()
+3,var
+3,list
+3,p
+5,=
+3,list_new
+5,(
+5,)
+0,207
+1,6
+2,list_push(p, excess)
+3,list_push
+5,(
+3,p
+5,,
+3,excess
+5,)
+0,208
 1,8
-2,var string h = hash_content(body)
+2,sqlite_exec(_db, `DELETE FROM clips WHERE id IN (SELECT id FROM clips ORDER BY created ASC, id ASC LIMIT ?)`, p)
+3,sqlite_exec
+5,(
+3,_db
+5,,
+7,DELETE FROM clips WHERE id IN (SELECT id FROM clips ORDER BY created ASC, id ASC LIMIT ?)
+5,,
+3,p
+5,)
+0,209
+1,2
+2,return excess
+3,return
+3,excess
+0,210
+1,1
+2,}
+5,}
+0,219
+1,6
+2,function init(root) :
+3,function
+3,init
+5,(
+3,root
+5,)
+5,:
+0,220
+1,1
+2,{
+5,{
+0,222
+1,8
+2,_max_items = config.get(`max_items`)
+3,_max_items
+5,=
+3,config
+5,.
+3,get
+5,(
+7,max_items
+5,)
+0,223
+1,10
+2,var int kb = config.get(`max_content_kb`)
+3,var
+3,int
+3,kb
+5,=
+3,config
+5,.
+3,get
+5,(
+7,max_content_kb
+5,)
+0,224
+1,5
+2,_max_bytes = kb * 1024
+3,_max_bytes
+5,=
+3,kb
+5,*
+6,1024
+0,225
+1,8
+2,_move_top  = config.get(`dedup_move_top`)
+3,_move_top
+5,=
+3,config
+5,.
+3,get
+5,(
+7,dedup_move_top
+5,)
+0,228
+1,5
+2,var string base = root
 3,var
 3,string
+3,base
+5,=
+3,root
+0,229
+1,10
+2,if (str_len(base) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,base
+5,)
+5,==
+6,0
+5,)
+5,{
+0,230
+1,8
+2,base = config.get(`home`)
+3,base
+5,=
+3,config
+5,.
+3,get
+5,(
+7,home
+5,)
+0,231
+1,1
+2,}
+5,}
+0,232
+1,10
+2,if (str_len(base) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,base
+5,)
+5,==
+6,0
+5,)
+5,{
+0,233
+1,5
+2,base = dir_current()
+3,base
+5,=
+3,dir_current
+5,(
+5,)
+0,234
+1,1
+2,}
+5,}
+0,235
+1,3
+2,_root = base
+3,_root
+5,=
+3,base
+0,237
+1,7
+2,var string datadir = base + `/data`
+3,var
+3,string
+3,datadir
+5,=
+3,base
+5,+
+7,/data
+0,238
+1,4
+2,dir_create(datadir)
+3,dir_create
+5,(
+3,datadir
+5,)
+0,239
+1,6
+2,dir_create(base + `/data/blobs`)
+3,dir_create
+5,(
+3,base
+5,+
+7,/data/blobs
+5,)
+0,241
+1,7
+2,var string dbpath = datadir + `/clipz.db`
+3,var
+3,string
+3,dbpath
+5,=
+3,datadir
+5,+
+7,/clipz.db
+0,242
+1,6
+2,_db = sqlite_open(dbpath)
+3,_db
+5,=
+3,sqlite_open
+5,(
+3,dbpath
+5,)
+0,243
+1,7
+2,if (_db == 0) {
+3,if
+5,(
+3,_db
+5,==
+6,0
+5,)
+5,{
+0,244
+1,2
+2,return 0
+3,return
+6,0
+0,245
+1,1
+2,}
+5,}
+0,246
+1,5
+2,_mtx = mutex_create()
+3,_mtx
+5,=
+3,mutex_create
+5,(
+5,)
+0,247
+1,3
+2,_create_schema()
+3,_create_schema
+5,(
+5,)
+0,248
+1,3
+2,_migrate_schema()
+3,_migrate_schema
+5,(
+5,)
+0,249
+1,2
+2,return 1
+3,return
+6,1
+0,250
+1,1
+2,}
+5,}
+0,253
+1,5
+2,function close() :
+3,function
+3,close
+5,(
+5,)
+5,:
+0,254
+1,1
+2,{
+5,{
+0,255
+1,7
+2,if (_db != 0) {
+3,if
+5,(
+3,_db
+5,!=
+6,0
+5,)
+5,{
+0,256
+1,4
+2,sqlite_close(_db)
+3,sqlite_close
+5,(
+3,_db
+5,)
+0,257
+1,3
+2,_db = 0
+3,_db
+5,=
+6,0
+0,258
+1,1
+2,}
+5,}
+0,259
+1,7
+2,if (_mtx != 0) {
+3,if
+5,(
+3,_mtx
+5,!=
+6,0
+5,)
+5,{
+0,260
+1,4
+2,mutex_destroy(_mtx)
+3,mutex_destroy
+5,(
+3,_mtx
+5,)
+0,261
+1,3
+2,_mtx = 0
+3,_mtx
+5,=
+6,0
+0,262
+1,1
+2,}
+5,}
+0,263
+1,2
+2,return 1
+3,return
+6,1
+0,264
+1,1
+2,}
+5,}
+0,267
+1,5
+2,function db_path() :
+3,function
+3,db_path
+5,(
+5,)
+5,:
+0,268
+1,1
+2,{
+5,{
+0,269
+1,4
+2,return _root + `/data/clipz.db`
+3,return
+3,_root
+5,+
+7,/data/clipz.db
+0,270
+1,1
+2,}
+5,}
+0,281
+1,24
+2,function record(content, title, proc, ts, kind: `text`, blob: ``, key: null) :
+3,function
+3,record
+5,(
+3,content
+5,,
+3,title
+5,,
+3,proc
+5,,
+3,ts
+5,,
+3,kind
+5,:
+7,text
+5,,
+3,blob
+5,:
+7,
+5,,
+3,key
+5,:
+3,null
+5,)
+5,:
+0,282
+1,1
+2,{
+5,{
+0,283
+1,7
+2,if (_db == 0) {
+3,if
+5,(
+3,_db
+5,==
+6,0
+5,)
+5,{
+0,284
+1,2
+2,return 0
+3,return
+6,0
+0,285
+1,1
+2,}
+5,}
+0,286
+1,10
+2,var string body = _truncate(content, _max_bytes)
+3,var
+3,string
+3,body
+5,=
+3,_truncate
+5,(
+3,content
+5,,
+3,_max_bytes
+5,)
+0,287
+1,10
+2,if (str_len(body) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,body
+5,)
+5,==
+6,0
+5,)
+5,{
+0,288
+1,2
+2,return 0
+3,return
+6,0
+0,289
+1,1
+2,}
+5,}
+0,290
+1,5
+2,var string k = `text`
+3,var
+3,string
+3,k
+5,=
+7,text
+0,291
+1,17
+2,if (type_of(kind) == `string` && str_len(kind) > 0) {
+3,if
+5,(
+3,type_of
+5,(
+3,kind
+5,)
+5,==
+7,string
+5,&&
+3,str_len
+5,(
+3,kind
+5,)
+5,>
+6,0
+5,)
+5,{
+0,292
+1,3
+2,k = kind
+3,k
+5,=
+3,kind
+0,293
+1,1
+2,}
+5,}
+0,294
+1,5
+2,var string bp = ``
+3,var
+3,string
+3,bp
+5,=
+7,
+0,295
+1,10
+2,if (type_of(blob) == `string`) {
+3,if
+5,(
+3,type_of
+5,(
+3,blob
+5,)
+5,==
+7,string
+5,)
+5,{
+0,296
+1,3
+2,bp = blob
+3,bp
+5,=
+3,blob
+0,297
+1,1
+2,}
+5,}
+0,298
+1,5
+2,var string h = ``
+3,var
+3,string
+3,h
+5,=
+7,
+0,299
+1,17
+2,if (type_of(key) == `string` && str_len(key) > 0) {
+3,if
+5,(
+3,type_of
+5,(
+3,key
+5,)
+5,==
+7,string
+5,&&
+3,str_len
+5,(
+3,key
+5,)
+5,>
+6,0
+5,)
+5,{
+0,300
+1,3
+2,h = key
+3,h
+5,=
+3,key
+0,301
+1,3
+2,} else {
+5,}
+3,else
+5,{
+0,302
+1,6
+2,h = hash_content(body)
 3,h
 5,=
 3,hash_content
 5,(
 3,body
 5,)
-0,192
+0,303
+1,1
+2,}
+5,}
+0,305
 1,4
 2,mutex_lock(_mtx)
 3,mutex_lock
 5,(
 3,_mtx
 5,)
-0,195
+0,308
 1,10
 2,var any top = sqlite_query(_db, `SELECT id, hash FROM clips ORDER BY created DESC, id DESC LIMIT 1`)
 3,var
@@ -921,7 +1712,7 @@ V,1
 5,,
 7,SELECT id, hash FROM clips ORDER BY created DESC, id DESC LIMIT 1
 5,)
-0,196
+0,309
 1,17
 2,if (type_of(top) != `notfound` && list_size(top) > 0) {
 3,if
@@ -941,7 +1732,7 @@ V,1
 6,0
 5,)
 5,{
-0,197
+0,310
 1,10
 2,var dict trow = list_get(top, 0)
 3,var
@@ -954,7 +1745,7 @@ V,1
 5,,
 6,0
 5,)
-0,198
+0,311
 1,12
 2,if (dict_get(trow, `hash`) == h) {
 3,if
@@ -969,7 +1760,7 @@ V,1
 3,h
 5,)
 5,{
-0,199
+0,312
 1,10
 2,var int rid = dict_get(trow, `id`)
 3,var
@@ -982,7 +1773,7 @@ V,1
 5,,
 7,id
 5,)
-0,200
+0,313
 1,7
 2,var list up = list_new()
 3,var
@@ -992,7 +1783,7 @@ V,1
 3,list_new
 5,(
 5,)
-0,201
+0,314
 1,6
 2,list_push(up, ts)
 3,list_push
@@ -1001,7 +1792,7 @@ V,1
 5,,
 3,ts
 5,)
-0,202
+0,315
 1,6
 2,list_push(up, rid)
 3,list_push
@@ -1010,7 +1801,7 @@ V,1
 5,,
 3,rid
 5,)
-0,203
+0,316
 1,8
 2,sqlite_exec(_db, `UPDATE clips SET created=? WHERE id=?`, up)
 3,sqlite_exec
@@ -1021,27 +1812,27 @@ V,1
 5,,
 3,up
 5,)
-0,204
+0,317
 1,4
 2,mutex_unlock(_mtx)
 3,mutex_unlock
 5,(
 3,_mtx
 5,)
-0,205
+0,318
 1,2
 2,return rid
 3,return
 3,rid
-0,206
+0,319
 1,1
 2,}
 5,}
-0,207
+0,320
 1,1
 2,}
 5,}
-0,210
+0,323
 1,5
 2,if (_move_top) {
 3,if
@@ -1049,7 +1840,7 @@ V,1
 3,_move_top
 5,)
 5,{
-0,211
+0,324
 1,15
 2,var any dup = sqlite_query(_db, `SELECT id FROM clips WHERE hash=? ORDER BY created DESC, id DESC LIMIT 1`, _mkparams1(h))
 3,var
@@ -1067,7 +1858,7 @@ V,1
 3,h
 5,)
 5,)
-0,212
+0,325
 1,17
 2,if (type_of(dup) != `notfound` && list_size(dup) > 0) {
 3,if
@@ -1087,7 +1878,7 @@ V,1
 6,0
 5,)
 5,{
-0,213
+0,326
 1,10
 2,var dict drow = list_get(dup, 0)
 3,var
@@ -1100,7 +1891,7 @@ V,1
 5,,
 6,0
 5,)
-0,214
+0,327
 1,10
 2,var int did = dict_get(drow, `id`)
 3,var
@@ -1113,7 +1904,7 @@ V,1
 5,,
 7,id
 5,)
-0,215
+0,328
 1,7
 2,var list up2 = list_new()
 3,var
@@ -1123,7 +1914,7 @@ V,1
 3,list_new
 5,(
 5,)
-0,216
+0,329
 1,6
 2,list_push(up2, ts)
 3,list_push
@@ -1132,7 +1923,7 @@ V,1
 5,,
 3,ts
 5,)
-0,217
+0,330
 1,6
 2,list_push(up2, did)
 3,list_push
@@ -1141,7 +1932,7 @@ V,1
 5,,
 3,did
 5,)
-0,218
+0,331
 1,8
 2,sqlite_exec(_db, `UPDATE clips SET created=? WHERE id=?`, up2)
 3,sqlite_exec
@@ -1152,27 +1943,27 @@ V,1
 5,,
 3,up2
 5,)
-0,219
+0,332
 1,4
 2,mutex_unlock(_mtx)
 3,mutex_unlock
 5,(
 3,_mtx
 5,)
-0,220
+0,333
 1,2
 2,return did
 3,return
 3,did
-0,221
+0,334
 1,1
 2,}
 5,}
-0,222
+0,335
 1,1
 2,}
 5,}
-0,225
+0,338
 1,7
 2,var list p = list_new()
 3,var
@@ -1182,7 +1973,7 @@ V,1
 3,list_new
 5,(
 5,)
-0,226
+0,339
 1,6
 2,list_push(p, body)
 3,list_push
@@ -1191,7 +1982,7 @@ V,1
 5,,
 3,body
 5,)
-0,227
+0,340
 1,6
 2,list_push(p, title)
 3,list_push
@@ -1200,7 +1991,7 @@ V,1
 5,,
 3,title
 5,)
-0,228
+0,341
 1,6
 2,list_push(p, proc)
 3,list_push
@@ -1209,7 +2000,7 @@ V,1
 5,,
 3,proc
 5,)
-0,229
+0,342
 1,6
 2,list_push(p, ts)
 3,list_push
@@ -1218,7 +2009,7 @@ V,1
 5,,
 3,ts
 5,)
-0,230
+0,343
 1,6
 2,list_push(p, h)
 3,list_push
@@ -1227,9 +2018,27 @@ V,1
 5,,
 3,h
 5,)
-0,231
+0,344
+1,6
+2,list_push(p, k)
+3,list_push
+5,(
+3,p
+5,,
+3,k
+5,)
+0,345
+1,6
+2,list_push(p, bp)
+3,list_push
+5,(
+3,p
+5,,
+3,bp
+5,)
+0,346
 1,12
-2,var any ins = sqlite_exec(_db, `INSERT INTO clips(content, win_title, win_proc, created, hash) VALUES(?,?,?,?,?)`, p)
+2,var any ins = sqlite_exec(_db, `INSERT INTO clips(content, win_title, win_proc, created, hash, kind, blob_path) VALUES(?,?,?,?,?,?,?)`, p)
 3,var
 3,any
 3,ins
@@ -1238,11 +2047,11 @@ V,1
 5,(
 3,_db
 5,,
-7,INSERT INTO clips(content, win_title, win_proc, created, hash) VALUES(?,?,?,?,?)
+7,INSERT INTO clips(content, win_title, win_proc, created, hash, kind, blob_path) VALUES(?,?,?,?,?,?,?)
 5,,
 3,p
 5,)
-0,232
+0,347
 1,10
 2,if (type_of(ins) == `notfound`) {
 3,if
@@ -1255,23 +2064,23 @@ V,1
 7,notfound
 5,)
 5,{
-0,233
+0,348
 1,4
 2,mutex_unlock(_mtx)
 3,mutex_unlock
 5,(
 3,_mtx
 5,)
-0,234
+0,349
 1,2
 2,return 0
 3,return
 6,0
-0,235
+0,350
 1,1
 2,}
 5,}
-0,236
+0,351
 1,8
 2,var int newid = sqlite_last_insert_id(_db)
 3,var
@@ -1282,29 +2091,29 @@ V,1
 5,(
 3,_db
 5,)
-0,238
+0,353
 1,3
 2,_enforce_capacity()
 3,_enforce_capacity
 5,(
 5,)
-0,240
+0,355
 1,4
 2,mutex_unlock(_mtx)
 3,mutex_unlock
 5,(
 3,_mtx
 5,)
-0,241
+0,356
 1,2
 2,return newid
 3,return
 3,newid
-0,242
+0,357
 1,1
 2,}
 5,}
-0,245
+0,360
 1,6
 2,function _mkparams1(v) :
 3,function
@@ -1313,11 +2122,11 @@ V,1
 3,v
 5,)
 5,:
-0,246
+0,361
 1,1
 2,{
 5,{
-0,247
+0,362
 1,7
 2,var list p = list_new()
 3,var
@@ -1327,7 +2136,7 @@ V,1
 3,list_new
 5,(
 5,)
-0,248
+0,363
 1,6
 2,list_push(p, v)
 3,list_push
@@ -1336,16 +2145,16 @@ V,1
 5,,
 3,v
 5,)
-0,249
+0,364
 1,2
 2,return p
 3,return
 3,p
-0,250
+0,365
 1,1
 2,}
 5,}
-0,257
+0,372
 1,6
 2,function recent(limit) :
 3,function
@@ -1354,11 +2163,11 @@ V,1
 3,limit
 5,)
 5,:
-0,258
+0,373
 1,1
 2,{
 5,{
-0,259
+0,374
 1,7
 2,if (_db == 0) {
 3,if
@@ -1368,18 +2177,18 @@ V,1
 6,0
 5,)
 5,{
-0,260
+0,375
 1,4
 2,return list_new()
 3,return
 3,list_new
 5,(
 5,)
-0,261
+0,376
 1,1
 2,}
 5,}
-0,262
+0,377
 1,5
 2,var int lim = limit
 3,var
@@ -1387,7 +2196,7 @@ V,1
 3,lim
 5,=
 3,limit
-0,263
+0,378
 1,7
 2,if (lim <= 0) {
 3,if
@@ -1397,19 +2206,19 @@ V,1
 6,0
 5,)
 5,{
-0,264
+0,379
 1,3
 2,lim = 50
 3,lim
 5,=
 6,50
-0,265
+0,380
 1,1
 2,}
 5,}
-0,266
+0,381
 1,15
-2,var any r = sqlite_query(_db, `SELECT id, content, win_title, win_proc, created FROM clips ORDER BY created DESC, id DESC LIMIT ?`, _mkparams1(lim))
+2,var any r = sqlite_query(_db, `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips ORDER BY created DESC, id DESC LIMIT ?`, _mkparams1(lim))
 3,var
 3,any
 3,r
@@ -1418,14 +2227,14 @@ V,1
 5,(
 3,_db
 5,,
-7,SELECT id, content, win_title, win_proc, created FROM clips ORDER BY created DESC, id DESC LIMIT ?
+7,SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips ORDER BY created DESC, id DESC LIMIT ?
 5,,
 3,_mkparams1
 5,(
 3,lim
 5,)
 5,)
-0,267
+0,382
 1,10
 2,if (type_of(r) == `notfound`) {
 3,if
@@ -1438,27 +2247,27 @@ V,1
 7,notfound
 5,)
 5,{
-0,268
+0,383
 1,4
 2,return list_new()
 3,return
 3,list_new
 5,(
 5,)
-0,269
+0,384
 1,1
 2,}
 5,}
-0,270
+0,385
 1,2
 2,return r
 3,return
 3,r
-0,271
+0,386
 1,1
 2,}
 5,}
-0,275
+0,390
 1,10
 2,function search(query, mode, limit) :
 3,function
@@ -1471,11 +2280,11 @@ V,1
 3,limit
 5,)
 5,:
-0,276
+0,391
 1,1
 2,{
 5,{
-0,277
+0,392
 1,7
 2,if (_db == 0) {
 3,if
@@ -1485,18 +2294,18 @@ V,1
 6,0
 5,)
 5,{
-0,278
+0,393
 1,4
 2,return list_new()
 3,return
 3,list_new
 5,(
 5,)
-0,279
+0,394
 1,1
 2,}
 5,}
-0,280
+0,395
 1,5
 2,var int lim = limit
 3,var
@@ -1504,7 +2313,7 @@ V,1
 3,lim
 5,=
 3,limit
-0,281
+0,396
 1,7
 2,if (lim <= 0) {
 3,if
@@ -1514,17 +2323,17 @@ V,1
 6,0
 5,)
 5,{
-0,282
+0,397
 1,3
 2,lim = 200
 3,lim
 5,=
 6,200
-0,283
+0,398
 1,1
 2,}
 5,}
-0,284
+0,399
 1,10
 2,if (str_len(query) == 0) {
 3,if
@@ -1537,7 +2346,7 @@ V,1
 6,0
 5,)
 5,{
-0,285
+0,400
 1,5
 2,return recent(lim)
 3,return
@@ -1545,11 +2354,11 @@ V,1
 5,(
 3,lim
 5,)
-0,286
+0,401
 1,1
 2,}
 5,}
-0,287
+0,402
 1,9
 2,var string like = `%` + query + `%`
 3,var
@@ -1561,7 +2370,7 @@ V,1
 3,query
 5,+
 7,%
-0,288
+0,403
 1,7
 2,var list p = list_new()
 3,var
@@ -1571,7 +2380,7 @@ V,1
 3,list_new
 5,(
 5,)
-0,289
+0,404
 1,5
 2,var string sql = ``
 3,var
@@ -1579,7 +2388,7 @@ V,1
 3,sql
 5,=
 7,
-0,290
+0,405
 1,7
 2,if (mode == `content`) {
 3,if
@@ -1589,13 +2398,13 @@ V,1
 7,content
 5,)
 5,{
-0,291
+0,406
 1,3
-2,sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE content LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+2,sql = `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE content LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
 3,sql
 5,=
-7,SELECT id, content, win_title, win_proc, created FROM clips WHERE content LIKE ? ORDER BY created DESC, id DESC LIMIT ?
-0,292
+7,SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE content LIKE ? ORDER BY created DESC, id DESC LIMIT ?
+0,407
 1,6
 2,list_push(p, like)
 3,list_push
@@ -1604,13 +2413,13 @@ V,1
 5,,
 3,like
 5,)
-0,293
+0,408
 1,3
 2,} else {
 5,}
 3,else
 5,{
-0,293
+0,408
 1,7
 2,if ( mode == `window` ) {
 3,if
@@ -1620,13 +2429,13 @@ V,1
 7,window
 5,)
 5,{
-0,294
+0,409
 1,3
-2,sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+2,sql = `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
 3,sql
 5,=
-7,SELECT id, content, win_title, win_proc, created FROM clips WHERE win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?
-0,295
+7,SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?
+0,410
 1,6
 2,list_push(p, like)
 3,list_push
@@ -1635,19 +2444,19 @@ V,1
 5,,
 3,like
 5,)
-0,296
+0,411
 1,3
 2,} else {
 5,}
 3,else
 5,{
-0,297
+0,412
 1,3
-2,sql = `SELECT id, content, win_title, win_proc, created FROM clips WHERE content LIKE ? OR win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
+2,sql = `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE content LIKE ? OR win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?`
 3,sql
 5,=
-7,SELECT id, content, win_title, win_proc, created FROM clips WHERE content LIKE ? OR win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?
-0,298
+7,SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE content LIKE ? OR win_title LIKE ? ORDER BY created DESC, id DESC LIMIT ?
+0,413
 1,6
 2,list_push(p, like)
 3,list_push
@@ -1656,7 +2465,7 @@ V,1
 5,,
 3,like
 5,)
-0,299
+0,414
 1,6
 2,list_push(p, like)
 3,list_push
@@ -1665,15 +2474,15 @@ V,1
 5,,
 3,like
 5,)
-0,300
+0,415
 1,1
 2,}
 5,}
-0,300
+0,415
 1,1
 2,}
 5,}
-0,301
+0,416
 1,6
 2,list_push(p, lim)
 3,list_push
@@ -1682,7 +2491,7 @@ V,1
 5,,
 3,lim
 5,)
-0,302
+0,417
 1,12
 2,var any r = sqlite_query(_db, sql, p)
 3,var
@@ -1697,7 +2506,7 @@ V,1
 5,,
 3,p
 5,)
-0,303
+0,418
 1,10
 2,if (type_of(r) == `notfound`) {
 3,if
@@ -1710,27 +2519,27 @@ V,1
 7,notfound
 5,)
 5,{
-0,304
+0,419
 1,4
 2,return list_new()
 3,return
 3,list_new
 5,(
 5,)
-0,305
+0,420
 1,1
 2,}
 5,}
-0,306
+0,421
 1,2
 2,return r
 3,return
 3,r
-0,307
+0,422
 1,1
 2,}
 5,}
-0,310
+0,425
 1,6
 2,function get_content(id) :
 3,function
@@ -1739,11 +2548,11 @@ V,1
 3,id
 5,)
 5,:
-0,311
+0,426
 1,1
 2,{
 5,{
-0,312
+0,427
 1,7
 2,if (_db == 0) {
 3,if
@@ -1753,16 +2562,16 @@ V,1
 6,0
 5,)
 5,{
-0,313
+0,428
 1,2
 2,return ``
 3,return
 7,
-0,314
+0,429
 1,1
 2,}
 5,}
-0,315
+0,430
 1,15
 2,var any r = sqlite_query(_db, `SELECT content FROM clips WHERE id=?`, _mkparams1(id))
 3,var
@@ -1780,7 +2589,7 @@ V,1
 3,id
 5,)
 5,)
-0,316
+0,431
 1,10
 2,if (type_of(r) == `notfound`) {
 3,if
@@ -1793,16 +2602,16 @@ V,1
 7,notfound
 5,)
 5,{
-0,317
+0,432
 1,2
 2,return ``
 3,return
 7,
-0,318
+0,433
 1,1
 2,}
 5,}
-0,319
+0,434
 1,10
 2,if (list_size(r) == 0) {
 3,if
@@ -1815,16 +2624,16 @@ V,1
 6,0
 5,)
 5,{
-0,320
+0,435
 1,2
 2,return ``
 3,return
 7,
-0,321
+0,436
 1,1
 2,}
 5,}
-0,322
+0,437
 1,10
 2,var dict row = list_get(r, 0)
 3,var
@@ -1837,7 +2646,7 @@ V,1
 5,,
 6,0
 5,)
-0,323
+0,438
 1,7
 2,return dict_get(row, `content`)
 3,return
@@ -1847,23 +2656,24 @@ V,1
 5,,
 7,content
 5,)
-0,324
+0,439
 1,1
 2,}
 5,}
-0,327
-1,5
-2,function count() :
+0,443
+1,6
+2,function get_row(id) :
 3,function
-3,count
+3,get_row
 5,(
+3,id
 5,)
 5,:
-0,328
+0,444
 1,1
 2,{
 5,{
-0,329
+0,445
 1,7
 2,if (_db == 0) {
 3,if
@@ -1873,16 +2683,129 @@ V,1
 6,0
 5,)
 5,{
-0,330
+0,446
+1,4
+2,return dict_new()
+3,return
+3,dict_new
+5,(
+5,)
+0,447
+1,1
+2,}
+5,}
+0,448
+1,15
+2,var any r = sqlite_query(_db, `SELECT id, content, win_title, win_proc, created, hash, kind, blob_path FROM clips WHERE id=?`, _mkparams1(id))
+3,var
+3,any
+3,r
+5,=
+3,sqlite_query
+5,(
+3,_db
+5,,
+7,SELECT id, content, win_title, win_proc, created, hash, kind, blob_path FROM clips WHERE id=?
+5,,
+3,_mkparams1
+5,(
+3,id
+5,)
+5,)
+0,449
+1,10
+2,if (type_of(r) == `notfound`) {
+3,if
+5,(
+3,type_of
+5,(
+3,r
+5,)
+5,==
+7,notfound
+5,)
+5,{
+0,450
+1,4
+2,return dict_new()
+3,return
+3,dict_new
+5,(
+5,)
+0,451
+1,1
+2,}
+5,}
+0,452
+1,10
+2,if (list_size(r) == 0) {
+3,if
+5,(
+3,list_size
+5,(
+3,r
+5,)
+5,==
+6,0
+5,)
+5,{
+0,453
+1,4
+2,return dict_new()
+3,return
+3,dict_new
+5,(
+5,)
+0,454
+1,1
+2,}
+5,}
+0,455
+1,7
+2,return list_get(r, 0)
+3,return
+3,list_get
+5,(
+3,r
+5,,
+6,0
+5,)
+0,456
+1,1
+2,}
+5,}
+0,459
+1,5
+2,function count() :
+3,function
+3,count
+5,(
+5,)
+5,:
+0,460
+1,1
+2,{
+5,{
+0,461
+1,7
+2,if (_db == 0) {
+3,if
+5,(
+3,_db
+5,==
+6,0
+5,)
+5,{
+0,462
 1,2
 2,return 0
 3,return
 6,0
-0,331
+0,463
 1,1
 2,}
 5,}
-0,332
+0,464
 1,10
 2,var any r = sqlite_query(_db, `SELECT COUNT(*) AS n FROM clips`)
 3,var
@@ -1895,7 +2818,7 @@ V,1
 5,,
 7,SELECT COUNT(*) AS n FROM clips
 5,)
-0,333
+0,465
 1,10
 2,if (type_of(r) == `notfound`) {
 3,if
@@ -1908,16 +2831,16 @@ V,1
 7,notfound
 5,)
 5,{
-0,334
+0,466
 1,2
 2,return 0
 3,return
 6,0
-0,335
+0,467
 1,1
 2,}
 5,}
-0,336
+0,468
 1,10
 2,if (list_size(r) == 0) {
 3,if
@@ -1930,16 +2853,16 @@ V,1
 6,0
 5,)
 5,{
-0,337
+0,469
 1,2
 2,return 0
 3,return
 6,0
-0,338
+0,470
 1,1
 2,}
 5,}
-0,339
+0,471
 1,10
 2,var dict row = list_get(r, 0)
 3,var
@@ -1952,7 +2875,7 @@ V,1
 5,,
 6,0
 5,)
-0,340
+0,472
 1,7
 2,return dict_get(row, `n`)
 3,return
@@ -1962,11 +2885,11 @@ V,1
 5,,
 7,n
 5,)
-0,341
+0,473
 1,1
 2,}
 5,}
-0,348
+0,481
 1,6
 2,function delete(id) :
 3,function
@@ -1975,11 +2898,11 @@ V,1
 3,id
 5,)
 5,:
-0,349
+0,482
 1,1
 2,{
 5,{
-0,350
+0,483
 1,7
 2,if (_db == 0) {
 3,if
@@ -1989,23 +2912,41 @@ V,1
 6,0
 5,)
 5,{
-0,351
+0,484
 1,2
 2,return 0
 3,return
 6,0
-0,352
+0,485
 1,1
 2,}
 5,}
-0,353
+0,486
 1,4
 2,mutex_lock(_mtx)
 3,mutex_lock
 5,(
 3,_mtx
 5,)
-0,354
+0,487
+1,15
+2,var any rr = sqlite_query(_db, `SELECT blob_path FROM clips WHERE id=?`, _mkparams1(id))
+3,var
+3,any
+3,rr
+5,=
+3,sqlite_query
+5,(
+3,_db
+5,,
+7,SELECT blob_path FROM clips WHERE id=?
+5,,
+3,_mkparams1
+5,(
+3,id
+5,)
+5,)
+0,488
 1,15
 2,var any r = sqlite_exec(_db, `DELETE FROM clips WHERE id=?`, _mkparams1(id))
 3,var
@@ -2023,14 +2964,63 @@ V,1
 3,id
 5,)
 5,)
-0,355
+0,489
 1,4
 2,mutex_unlock(_mtx)
 3,mutex_unlock
 5,(
 3,_mtx
 5,)
-0,356
+0,490
+1,17
+2,if (type_of(rr) != `notfound` && list_size(rr) > 0) {
+3,if
+5,(
+3,type_of
+5,(
+3,rr
+5,)
+5,!=
+7,notfound
+5,&&
+3,list_size
+5,(
+3,rr
+5,)
+5,>
+6,0
+5,)
+5,{
+0,491
+1,10
+2,var dict row = list_get(rr, 0)
+3,var
+3,dict
+3,row
+5,=
+3,list_get
+5,(
+3,rr
+5,,
+6,0
+5,)
+0,492
+1,9
+2,_delete_blob(dict_get(row, `blob_path`))
+3,_delete_blob
+5,(
+3,dict_get
+5,(
+3,row
+5,,
+7,blob_path
+5,)
+5,)
+0,493
+1,1
+2,}
+5,}
+0,494
 1,10
 2,if (type_of(r) == `notfound`) {
 3,if
@@ -2043,25 +3033,25 @@ V,1
 7,notfound
 5,)
 5,{
-0,357
+0,495
 1,2
 2,return 0
 3,return
 6,0
-0,358
+0,496
 1,1
 2,}
 5,}
-0,359
+0,497
 1,2
 2,return r
 3,return
 3,r
-0,360
+0,498
 1,1
 2,}
 5,}
-0,363
+0,501
 1,5
 2,function clear() :
 3,function
@@ -2069,11 +3059,11 @@ V,1
 5,(
 5,)
 5,:
-0,364
+0,502
 1,1
 2,{
 5,{
-0,365
+0,503
 1,7
 2,if (_db == 0) {
 3,if
@@ -2083,23 +3073,23 @@ V,1
 6,0
 5,)
 5,{
-0,366
+0,504
 1,2
 2,return 0
 3,return
 6,0
-0,367
+0,505
 1,1
 2,}
 5,}
-0,368
+0,506
 1,4
 2,mutex_lock(_mtx)
 3,mutex_lock
 5,(
 3,_mtx
 5,)
-0,369
+0,507
 1,6
 2,sqlite_exec(_db, `DELETE FROM clips`)
 3,sqlite_exec
@@ -2108,7 +3098,7 @@ V,1
 5,,
 7,DELETE FROM clips
 5,)
-0,370
+0,508
 1,6
 2,sqlite_exec(_db, `INSERT INTO clips_fts(clips_fts) VALUES('rebuild')`)
 3,sqlite_exec
@@ -2117,19 +3107,25 @@ V,1
 5,,
 7,INSERT INTO clips_fts(clips_fts) VALUES('rebuild')
 5,)
-0,371
+0,509
 1,4
 2,mutex_unlock(_mtx)
 3,mutex_unlock
 5,(
 3,_mtx
 5,)
-0,372
+0,510
+1,3
+2,_purge_blobs()
+3,_purge_blobs
+5,(
+5,)
+0,511
 1,2
 2,return 1
 3,return
 6,1
-0,373
+0,512
 1,1
 2,}
 5,}

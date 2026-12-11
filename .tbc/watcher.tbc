@@ -45,13 +45,37 @@ V,1
 6,0
 0,26
 1,5
-2,var string _self_hash       = ``      // 空 = 尚无自写标记
+2,var bool   _cap_image       = true    // 采集图片（落盘 data/blobs）
+3,var
+3,bool
+3,_cap_image
+5,=
+3,true
+0,27
+1,5
+2,var bool   _cap_files       = true    // 采集文件（CF_HDROP 路径列表）
+3,var
+3,bool
+3,_cap_files
+5,=
+3,true
+0,28
+1,5
+2,var bool   _cap_rich        = true    // 采集富文本（false 时退化为纯文本记录）
+3,var
+3,bool
+3,_cap_rich
+5,=
+3,true
+0,33
+1,5
+2,var string _self_key        = ``      // 空 = 尚无自写标记
 3,var
 3,string
-3,_self_hash
+3,_self_key
 5,=
 7,
-0,27
+0,34
 1,5
 2,var int    _self_ts         = 0       // 自写发生时的 timestamp_ms()
 3,var
@@ -59,15 +83,15 @@ V,1
 3,_self_ts
 5,=
 6,0
-0,28
+0,35
 1,5
-2,var int    _self_window_ms  = 1500    // 时间窗：命中 hash 且距写入 <= 此值才判为自激
+2,var int    _self_window_ms  = 1500    // 时间窗：命中 key 且距写入 <= 此值才判为自激
 3,var
 3,int
 3,_self_window_ms
 5,=
 6,1500
-0,31
+0,38
 1,5
 2,var string _on_record       = ``
 3,var
@@ -75,7 +99,7 @@ V,1
 3,_on_record
 5,=
 7,
-0,38
+0,45
 1,6
 2,function hash_of(text) :
 3,function
@@ -84,11 +108,11 @@ V,1
 3,text
 5,)
 5,:
-0,39
+0,46
 1,1
 2,{
 5,{
-0,40
+0,47
 1,8
 2,return sha256_bytes(str_to_bytes(text))
 3,return
@@ -99,50 +123,106 @@ V,1
 3,text
 5,)
 5,)
-0,41
+0,48
 1,1
 2,}
 5,}
-0,49
-1,6
-2,function mark_self_write(text) :
+0,51
+1,8
+2,function _cfg_bool(key, dflt) :
 3,function
-3,mark_self_write
+3,_cfg_bool
 5,(
-3,text
+3,key
+5,,
+3,dflt
 5,)
 5,:
-0,50
+0,52
 1,1
 2,{
 5,{
-0,51
-1,6
-2,_self_hash = hash_of(text)
-3,_self_hash
+0,53
+1,10
+2,var any v = config.get(key)
+3,var
+3,any
+3,v
 5,=
-3,hash_of
+3,config
+5,.
+3,get
 5,(
-3,text
+3,key
 5,)
-0,52
+0,54
+1,10
+2,if (type_of(v) == `bool`) {
+3,if
+5,(
+3,type_of
+5,(
+3,v
+5,)
+5,==
+7,bool
+5,)
+5,{
+0,55
+1,2
+2,return v
+3,return
+3,v
+0,56
+1,1
+2,}
+5,}
+0,57
+1,2
+2,return dflt
+3,return
+3,dflt
+0,58
+1,1
+2,}
+5,}
+0,66
+1,6
+2,function mark_self_write_key(key) :
+3,function
+3,mark_self_write_key
+5,(
+3,key
+5,)
+5,:
+0,67
+1,1
+2,{
+5,{
+0,68
+1,3
+2,_self_key = key
+3,_self_key
+5,=
+3,key
+0,69
 1,5
-2,_self_ts   = timestamp_ms()
+2,_self_ts  = timestamp_ms()
 3,_self_ts
 5,=
 3,timestamp_ms
 5,(
 5,)
-0,53
+0,70
 1,2
 2,return 1
 3,return
 6,1
-0,54
+0,71
 1,1
 2,}
 5,}
-0,57
+0,74
 1,5
 2,function clear_self_write() :
 3,function
@@ -150,89 +230,93 @@ V,1
 5,(
 5,)
 5,:
-0,58
+0,75
 1,1
 2,{
 5,{
-0,59
+0,76
 1,3
-2,_self_hash = ``
-3,_self_hash
+2,_self_key = ``
+3,_self_key
 5,=
 7,
-0,60
+0,77
 1,3
-2,_self_ts   = 0
+2,_self_ts  = 0
 3,_self_ts
 5,=
 6,0
-0,61
+0,78
 1,2
 2,return 1
 3,return
 6,1
-0,62
+0,79
 1,1
 2,}
 5,}
-0,65
+0,82
 1,6
-2,function is_self_write(text) :
+2,function is_self_write_key(key) :
 3,function
-3,is_self_write
+3,is_self_write_key
 5,(
-3,text
+3,key
 5,)
 5,:
-0,66
+0,83
 1,1
 2,{
 5,{
-0,67
+0,84
 1,10
-2,if (str_len(_self_hash) == 0) {
+2,if (str_len(_self_key) == 0) {
 3,if
 5,(
 3,str_len
 5,(
-3,_self_hash
+3,_self_key
 5,)
 5,==
 6,0
 5,)
 5,{
-0,68
+0,85
 1,2
 2,return false
 3,return
 3,false
-0,69
+0,86
 1,1
 2,}
 5,}
-0,70
-1,10
-2,if (hash_of(text) != _self_hash) {
+0,87
+1,14
+2,if (type_of(key) != `string` || key != _self_key) {
 3,if
 5,(
-3,hash_of
+3,type_of
 5,(
-3,text
+3,key
 5,)
 5,!=
-3,_self_hash
+7,string
+5,||
+3,key
+5,!=
+3,_self_key
 5,)
 5,{
-0,71
+0,88
 1,2
 2,return false
 3,return
 3,false
-0,72
+0,89
 1,1
 2,}
 5,}
-0,73
+0,90
 1,7
 2,var int now = timestamp_ms()
 3,var
@@ -242,7 +326,7 @@ V,1
 3,timestamp_ms
 5,(
 5,)
-0,74
+0,91
 1,8
 2,return (now - _self_ts) <= _self_window_ms
 3,return
@@ -253,60 +337,134 @@ V,1
 5,)
 5,<=
 3,_self_window_ms
-0,75
+0,92
 1,1
 2,}
 5,}
-0,88
-1,5
-2,function poll_once() :
+0,95
+1,6
+2,function mark_self_write(text) :
 3,function
-3,poll_once
+3,mark_self_write
 5,(
+3,text
 5,)
 5,:
-0,89
+0,96
 1,1
 2,{
 5,{
-0,90
-1,9
-2,var int seq = winclip.clip_seq()
-3,var
-3,int
-3,seq
-5,=
-3,winclip
-5,.
-3,clip_seq
-5,(
-5,)
-0,91
-1,7
-2,if (seq == _last_seq) {
-3,if
-5,(
-3,seq
-5,==
-3,_last_seq
-5,)
-5,{
-0,92
-1,2
-2,return 0
+0,97
+1,8
+2,return mark_self_write_key(hash_of(text))
 3,return
-6,0
-0,93
+3,mark_self_write_key
+5,(
+3,hash_of
+5,(
+3,text
+5,)
+5,)
+0,98
 1,1
 2,}
 5,}
-0,94
-1,3
-2,_last_seq = seq
-3,_last_seq
-5,=
-3,seq
-0,96
+0,101
+1,6
+2,function is_self_write(text) :
+3,function
+3,is_self_write
+5,(
+3,text
+5,)
+5,:
+0,102
+1,1
+2,{
+5,{
+0,103
+1,8
+2,return is_self_write_key(hash_of(text))
+3,return
+3,is_self_write_key
+5,(
+3,hash_of
+5,(
+3,text
+5,)
+5,)
+0,104
+1,1
+2,}
+5,}
+0,113
+1,6
+2,function _notify(id) :
+3,function
+3,_notify
+5,(
+3,id
+5,)
+5,:
+0,114
+1,1
+2,{
+5,{
+0,115
+1,14
+2,if (id > 0 && str_len(_on_record) > 0) {
+3,if
+5,(
+3,id
+5,>
+6,0
+5,&&
+3,str_len
+5,(
+3,_on_record
+5,)
+5,>
+6,0
+5,)
+5,{
+0,116
+1,8
+2,gui.post(_on_record, id)
+3,gui
+5,.
+3,post
+5,(
+3,_on_record
+5,,
+3,id
+5,)
+0,117
+1,1
+2,}
+5,}
+0,118
+1,2
+2,return id
+3,return
+3,id
+0,119
+1,1
+2,}
+5,}
+0,123
+1,6
+2,function _capture_text(kind) :
+3,function
+3,_capture_text
+5,(
+3,kind
+5,)
+5,:
+0,124
+1,1
+2,{
+5,{
+0,125
 1,9
 2,var string txt = winclip.clip_read()
 3,var
@@ -318,7 +476,7 @@ V,1
 3,clip_read
 5,(
 5,)
-0,97
+0,126
 1,10
 2,if (str_len(txt) == 0) {
 3,if
@@ -331,36 +489,39 @@ V,1
 6,0
 5,)
 5,{
-0,98
+0,127
 1,2
 2,return 0
 3,return
 6,0
-0,99
+0,128
 1,1
 2,}
 5,}
-0,100
-1,8
-2,if (is_self_write(txt)) {
+0,129
+1,11
+2,if (is_self_write_key(hash_of(txt))) {
 3,if
 5,(
-3,is_self_write
+3,is_self_write_key
+5,(
+3,hash_of
 5,(
 3,txt
 5,)
 5,)
+5,)
 5,{
-0,101
+0,130
 1,2
 2,return 0
 3,return
 6,0
-0,102
+0,131
 1,1
 2,}
 5,}
-0,105
+0,133
 1,9
 2,var string title = winclip.owner_title()
 3,var
@@ -372,7 +533,7 @@ V,1
 3,owner_title
 5,(
 5,)
-0,106
+0,134
 1,9
 2,var string proc  = winclip.owner_proc()
 3,var
@@ -384,9 +545,9 @@ V,1
 3,owner_proc
 5,(
 5,)
-0,108
-1,18
-2,var int id = store.record(txt, title, proc, timestamp_ms())
+0,135
+1,20
+2,var int id = store.record(txt, title, proc, timestamp_ms(), kind)
 3,var
 3,int
 3,id
@@ -404,49 +565,768 @@ V,1
 3,timestamp_ms
 5,(
 5,)
+5,,
+3,kind
 5,)
-0,109
-1,14
-2,if (id > 0 && str_len(_on_record) > 0) {
-3,if
+0,136
+1,5
+2,return _notify(id)
+3,return
+3,_notify
 5,(
 3,id
-5,>
-6,0
-5,&&
+5,)
+0,137
+1,1
+2,}
+5,}
+0,141
+1,5
+2,function _capture_files() :
+3,function
+3,_capture_files
+5,(
+5,)
+5,:
+0,142
+1,1
+2,{
+5,{
+0,143
+1,9
+2,var string paths = winclip.clip_read_files()
+3,var
+3,string
+3,paths
+5,=
+3,winclip
+5,.
+3,clip_read_files
+5,(
+5,)
+0,144
+1,10
+2,if (str_len(paths) == 0) {
+3,if
+5,(
 3,str_len
 5,(
-3,_on_record
+3,paths
 5,)
-5,>
+5,==
 6,0
 5,)
 5,{
-0,111
+0,145
+1,2
+2,return 0
+3,return
+6,0
+0,146
+1,1
+2,}
+5,}
+0,147
 1,8
-2,gui.post(_on_record, id)
-3,gui
-5,.
-3,post
+2,var string key = hash_of(paths)
+3,var
+3,string
+3,key
+5,=
+3,hash_of
 5,(
-3,_on_record
+3,paths
+5,)
+0,148
+1,8
+2,if (is_self_write_key(key)) {
+3,if
+5,(
+3,is_self_write_key
+5,(
+3,key
+5,)
+5,)
+5,{
+0,149
+1,2
+2,return 0
+3,return
+6,0
+0,150
+1,1
+2,}
+5,}
+0,151
+1,9
+2,var string title = winclip.owner_title()
+3,var
+3,string
+3,title
+5,=
+3,winclip
+5,.
+3,owner_title
+5,(
+5,)
+0,152
+1,9
+2,var string proc  = winclip.owner_proc()
+3,var
+3,string
+3,proc
+5,=
+3,winclip
+5,.
+3,owner_proc
+5,(
+5,)
+0,153
+1,24
+2,var int id = store.record(paths, title, proc, timestamp_ms(), `files`, ``, key)
+3,var
+3,int
+3,id
+5,=
+3,store
+5,.
+3,record
+5,(
+3,paths
 5,,
+3,title
+5,,
+3,proc
+5,,
+3,timestamp_ms
+5,(
+5,)
+5,,
+7,files
+5,,
+7,
+5,,
+3,key
+5,)
+0,154
+1,5
+2,return _notify(id)
+3,return
+3,_notify
+5,(
 3,id
 5,)
-0,112
+0,155
 1,1
 2,}
 5,}
-0,113
+0,160
+1,5
+2,function _capture_image() :
+3,function
+3,_capture_image
+5,(
+5,)
+5,:
+0,161
+1,1
+2,{
+5,{
+0,162
+1,9
+2,var string blobs = store.blobs_dir()
+3,var
+3,string
+3,blobs
+5,=
+3,store
+5,.
+3,blobs_dir
+5,(
+5,)
+0,163
+1,7
+2,var string tmp   = blobs + `/_cap.bmp`
+3,var
+3,string
+3,tmp
+5,=
+3,blobs
+5,+
+7,/_cap.bmp
+0,164
+1,10
+2,var any r = winclip.clip_save_image(tmp)
+3,var
+3,any
+3,r
+5,=
+3,winclip
+5,.
+3,clip_save_image
+5,(
+3,tmp
+5,)
+0,165
+1,10
+2,if (type_of(r) != `dict`) {
+3,if
+5,(
+3,type_of
+5,(
+3,r
+5,)
+5,!=
+7,dict
+5,)
+5,{
+0,166
+1,15
+2,if (file_exists(tmp) == 1) { file_delete(tmp) }
+3,if
+5,(
+3,file_exists
+5,(
+3,tmp
+5,)
+5,==
+6,1
+5,)
+5,{
+3,file_delete
+5,(
+3,tmp
+5,)
+5,}
+0,167
 1,2
-2,return id
+2,return 0
 3,return
-3,id
-0,114
+6,0
+0,168
 1,1
 2,}
 5,}
-0,122
+0,169
+1,10
+2,var any oka = dict_get(r, `ok`)
+3,var
+3,any
+3,oka
+5,=
+3,dict_get
+5,(
+3,r
+5,,
+7,ok
+5,)
+0,170
+1,14
+2,if (type_of(oka) != `int` || oka != 1) {
+3,if
+5,(
+3,type_of
+5,(
+3,oka
+5,)
+5,!=
+7,int
+5,||
+3,oka
+5,!=
+6,1
+5,)
+5,{
+0,171
+1,15
+2,if (file_exists(tmp) == 1) { file_delete(tmp) }
+3,if
+5,(
+3,file_exists
+5,(
+3,tmp
+5,)
+5,==
+6,1
+5,)
+5,{
+3,file_delete
+5,(
+3,tmp
+5,)
+5,}
+0,172
+1,2
+2,return 0
+3,return
+6,0
+0,173
+1,1
+2,}
+5,}
+0,174
+1,8
+2,var stream data = file_read_stream(tmp)
+3,var
+3,stream
+3,data
+5,=
+3,file_read_stream
+5,(
+3,tmp
+5,)
+0,175
+1,8
+2,var string key = sha256_bytes(data)
+3,var
+3,string
+3,key
+5,=
+3,sha256_bytes
+5,(
+3,data
+5,)
+0,176
+1,8
+2,if (is_self_write_key(key)) {
+3,if
+5,(
+3,is_self_write_key
+5,(
+3,key
+5,)
+5,)
+5,{
+0,177
+1,4
+2,file_delete(tmp)
+3,file_delete
+5,(
+3,tmp
+5,)
+0,178
+1,2
+2,return 0
+3,return
+6,0
+0,179
+1,1
+2,}
+5,}
+0,180
+1,7
+2,var string rel = key + `.bmp`
+3,var
+3,string
+3,rel
+5,=
+3,key
+5,+
+7,.bmp
+0,181
+1,9
+2,var string final = blobs + `/` + rel
+3,var
+3,string
+3,final
+5,=
+3,blobs
+5,+
+7,/
+5,+
+3,rel
+0,182
+1,10
+2,if (file_exists(final) == 0) {
+3,if
+5,(
+3,file_exists
+5,(
+3,final
+5,)
+5,==
+6,0
+5,)
+5,{
+0,183
+1,6
+2,file_write_stream(final, data)
+3,file_write_stream
+5,(
+3,final
+5,,
+3,data
+5,)
+0,184
+1,1
+2,}
+5,}
+0,185
+1,4
+2,file_delete(tmp)
+3,file_delete
+5,(
+3,tmp
+5,)
+0,187
+1,10
+2,var any wv = dict_get(r, `width`)
+3,var
+3,any
+3,wv
+5,=
+3,dict_get
+5,(
+3,r
+5,,
+7,width
+5,)
+0,188
+1,10
+2,var any hv = dict_get(r, `height`)
+3,var
+3,any
+3,hv
+5,=
+3,dict_get
+5,(
+3,r
+5,,
+7,height
+5,)
+0,189
+1,5
+2,var int w = 0
+3,var
+3,int
+3,w
+5,=
+6,0
+0,190
+1,5
+2,var int h = 0
+3,var
+3,int
+3,h
+5,=
+6,0
+0,191
+1,14
+2,if (type_of(wv) == `int`) { w = wv }
+3,if
+5,(
+3,type_of
+5,(
+3,wv
+5,)
+5,==
+7,int
+5,)
+5,{
+3,w
+5,=
+3,wv
+5,}
+0,192
+1,14
+2,if (type_of(hv) == `int`) { h = hv }
+3,if
+5,(
+3,type_of
+5,(
+3,hv
+5,)
+5,==
+7,int
+5,)
+5,{
+3,h
+5,=
+3,hv
+5,}
+0,193
+1,17
+2,var string caption = `图片 ` + int_to_str(w) + `×` + int_to_str(h)
+3,var
+3,string
+3,caption
+5,=
+7,图片 
+5,+
+3,int_to_str
+5,(
+3,w
+5,)
+5,+
+7,×
+5,+
+3,int_to_str
+5,(
+3,h
+5,)
+0,195
+1,9
+2,var string title = winclip.owner_title()
+3,var
+3,string
+3,title
+5,=
+3,winclip
+5,.
+3,owner_title
+5,(
+5,)
+0,196
+1,9
+2,var string proc  = winclip.owner_proc()
+3,var
+3,string
+3,proc
+5,=
+3,winclip
+5,.
+3,owner_proc
+5,(
+5,)
+0,197
+1,24
+2,var int id = store.record(caption, title, proc, timestamp_ms(), `image`, rel, key)
+3,var
+3,int
+3,id
+5,=
+3,store
+5,.
+3,record
+5,(
+3,caption
+5,,
+3,title
+5,,
+3,proc
+5,,
+3,timestamp_ms
+5,(
+5,)
+5,,
+7,image
+5,,
+3,rel
+5,,
+3,key
+5,)
+0,198
+1,5
+2,return _notify(id)
+3,return
+3,_notify
+5,(
+3,id
+5,)
+0,199
+1,1
+2,}
+5,}
+0,209
+1,5
+2,function poll_once() :
+3,function
+3,poll_once
+5,(
+5,)
+5,:
+0,210
+1,1
+2,{
+5,{
+0,211
+1,9
+2,var int seq = winclip.clip_seq()
+3,var
+3,int
+3,seq
+5,=
+3,winclip
+5,.
+3,clip_seq
+5,(
+5,)
+0,212
+1,7
+2,if (seq == _last_seq) {
+3,if
+5,(
+3,seq
+5,==
+3,_last_seq
+5,)
+5,{
+0,213
+1,2
+2,return 0
+3,return
+6,0
+0,214
+1,1
+2,}
+5,}
+0,215
+1,3
+2,_last_seq = seq
+3,_last_seq
+5,=
+3,seq
+0,217
+1,9
+2,var string fmt = winclip.clip_format()
+3,var
+3,string
+3,fmt
+5,=
+3,winclip
+5,.
+3,clip_format
+5,(
+5,)
+0,218
+1,10
+2,if (str_len(fmt) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,fmt
+5,)
+5,==
+6,0
+5,)
+5,{
+0,219
+1,2
+2,return 0
+3,return
+6,0
+0,220
+1,1
+2,}
+5,}
+0,221
+1,7
+2,if (fmt == `image`) {
+3,if
+5,(
+3,fmt
+5,==
+7,image
+5,)
+5,{
+0,222
+1,7
+2,if (_cap_image == false) {
+3,if
+5,(
+3,_cap_image
+5,==
+3,false
+5,)
+5,{
+0,223
+1,2
+2,return 0
+3,return
+6,0
+0,224
+1,1
+2,}
+5,}
+0,225
+1,4
+2,return _capture_image()
+3,return
+3,_capture_image
+5,(
+5,)
+0,226
+1,1
+2,}
+5,}
+0,227
+1,7
+2,if (fmt == `files`) {
+3,if
+5,(
+3,fmt
+5,==
+7,files
+5,)
+5,{
+0,228
+1,7
+2,if (_cap_files == false) {
+3,if
+5,(
+3,_cap_files
+5,==
+3,false
+5,)
+5,{
+0,229
+1,2
+2,return 0
+3,return
+6,0
+0,230
+1,1
+2,}
+5,}
+0,231
+1,4
+2,return _capture_files()
+3,return
+3,_capture_files
+5,(
+5,)
+0,232
+1,1
+2,}
+5,}
+0,233
+1,11
+2,if (fmt == `rich` && _cap_rich == false) {
+3,if
+5,(
+3,fmt
+5,==
+7,rich
+5,&&
+3,_cap_rich
+5,==
+3,false
+5,)
+5,{
+0,234
+1,3
+2,fmt = `text`
+3,fmt
+5,=
+7,text
+0,235
+1,1
+2,}
+5,}
+0,236
+1,5
+2,return _capture_text(fmt)
+3,return
+3,_capture_text
+5,(
+3,fmt
+5,)
+0,237
+1,1
+2,}
+5,}
+0,246
 1,5
 2,function start() :
 3,function
@@ -454,11 +1334,11 @@ V,1
 5,(
 5,)
 5,:
-0,123
+0,247
 1,1
 2,{
 5,{
-0,124
+0,248
 1,8
 2,_poll_ms  = config.get(`poll_ms`)
 3,_poll_ms
@@ -469,7 +1349,7 @@ V,1
 5,(
 7,poll_ms
 5,)
-0,125
+0,249
 1,7
 2,if (_poll_ms <= 0) {
 3,if
@@ -479,17 +1359,50 @@ V,1
 6,0
 5,)
 5,{
-0,126
+0,250
 1,3
 2,_poll_ms = 300
 3,_poll_ms
 5,=
 6,300
-0,127
+0,251
 1,1
 2,}
 5,}
-0,128
+0,252
+1,8
+2,_cap_image = _cfg_bool(`capture_image`, true)
+3,_cap_image
+5,=
+3,_cfg_bool
+5,(
+7,capture_image
+5,,
+3,true
+5,)
+0,253
+1,8
+2,_cap_files = _cfg_bool(`capture_files`, true)
+3,_cap_files
+5,=
+3,_cfg_bool
+5,(
+7,capture_files
+5,,
+3,true
+5,)
+0,254
+1,8
+2,_cap_rich  = _cfg_bool(`capture_rich`, true)
+3,_cap_rich
+5,=
+3,_cfg_bool
+5,(
+7,capture_rich
+5,,
+3,true
+5,)
+0,255
 1,7
 2,_last_seq = winclip.clip_seq()
 3,_last_seq
@@ -499,22 +1412,22 @@ V,1
 3,clip_seq
 5,(
 5,)
-0,129
+0,256
 1,3
 2,_running  = true
 3,_running
 5,=
 3,true
-0,130
+0,257
 1,2
 2,return 1
 3,return
 6,1
-0,131
+0,258
 1,1
 2,}
 5,}
-0,134
+0,261
 1,5
 2,function stop() :
 3,function
@@ -522,26 +1435,26 @@ V,1
 5,(
 5,)
 5,:
-0,135
+0,262
 1,1
 2,{
 5,{
-0,136
+0,263
 1,3
 2,_running = false
 3,_running
 5,=
 3,false
-0,137
+0,264
 1,2
 2,return 1
 3,return
 6,1
-0,138
+0,265
 1,1
 2,}
 5,}
-0,140
+0,267
 1,5
 2,function is_running() :
 3,function
@@ -549,20 +1462,20 @@ V,1
 5,(
 5,)
 5,:
-0,141
+0,268
 1,1
 2,{
 5,{
-0,142
+0,269
 1,2
 2,return _running
 3,return
 3,_running
-0,143
+0,270
 1,1
 2,}
 5,}
-0,147
+0,274
 1,6
 2,function set_record_handler(name) :
 3,function
@@ -571,26 +1484,26 @@ V,1
 3,name
 5,)
 5,:
-0,148
+0,275
 1,1
 2,{
 5,{
-0,149
+0,276
 1,3
 2,_on_record = name
 3,_on_record
 5,=
 3,name
-0,150
+0,277
 1,2
 2,return 1
 3,return
 6,1
-0,151
+0,278
 1,1
 2,}
 5,}
-0,159
+0,286
 1,5
 2,event run() :
 3,event
@@ -598,28 +1511,28 @@ V,1
 5,(
 5,)
 5,:
-0,160
+0,287
 1,2
 2,body:
 3,body
 5,:
-0,161
+0,288
 1,1
 2,{
 5,{
-0,162
+0,289
 1,3
 2,thread_set_background()
 3,thread_set_background
 5,(
 5,)
-0,163
+0,290
 1,3
 2,start()
 3,start
 5,(
 5,)
-0,164
+0,291
 1,5
 2,while (_running) {
 3,while
@@ -627,24 +1540,24 @@ V,1
 3,_running
 5,)
 5,{
-0,165
+0,292
 1,3
 2,poll_once()
 3,poll_once
 5,(
 5,)
-0,166
+0,293
 1,4
 2,sleep(_poll_ms)
 3,sleep
 5,(
 3,_poll_ms
 5,)
-0,167
+0,294
 1,1
 2,}
 5,}
-0,168
+0,295
 1,1
 2,}
 5,}

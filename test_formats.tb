@@ -1,0 +1,318 @@
+// test_formats.tb — 非文本格式（图片 / 文件 / 富文本）验收测试
+// 见 docs/设计文档.md §14（M7 扩展）：图片落盘 data/blobs、文件记录 CF_HDROP 路径、
+// 富文本按纯文本采集并在列表标注；双击原样回填。
+//
+// 分三层：
+//   A. store 层 kind/blob 确定性（始终运行）：record 扩展签名、get_row、内容寻址去重、
+//      blob 生命周期（delete/clear 同步清理）、路径助手、config 采集开关默认值。
+//   B. panel 纯逻辑类型标注（始终运行）：base_name / files_title / row_kind /
+//      item_title / item_desc —— 列表「显示」的类型分流核心，无需窗口即可断言。
+//   C. 剪贴板图片/文件采集（clip_ok 时运行）：构造 2×2 BMP 走 clip_write_image →
+//      clip_format → poll_once 实机采集，验证内容寻址落盘与去重；CF_HDROP 文件往返；
+//      采集开关关闭时不入库。剪贴板不可访问（无人值守终端）则整层 SKIP。
+//
+// 富文本的实机采集需要往剪贴板写 HTML Format / RTF（本插件未提供写接口），故不做
+// 实机用例；rich 的存储/标注/回填降级已由 A、B 两层确定性覆盖。
+
+use config
+use store
+use winclip
+use watcher
+use panel
+
+// ---------------------------------------------------------------------------
+// 断言辅助
+// ---------------------------------------------------------------------------
+
+var int _pass = 0
+var int _fail = 0
+var int _skip = 0
+
+function check(cond, label) :
+{
+    if (cond) {
+        _pass = _pass + 1
+        print(`  [PASS] ${label}`)
+    } else {
+        _fail = _fail + 1
+        print(`  [FAIL] ${label}`)
+    }
+    return 0
+}
+
+function skip(label) :
+{
+    _skip = _skip + 1
+    print(`  [SKIP] ${label}`)
+    return 0
+}
+
+function section(title) :
+{
+    print(``)
+    print(`== ${title} ==`)
+    return 0
+}
+
+// 取 list-of-dict 第 i 行的某列（行不存在返回空串）
+function cell(rows, i, key) :
+{
+    if (list_size(rows) <= i) {
+        return ``
+    }
+    var any row = list_get(rows, i)
+    if (type_of(row) != `dict`) {
+        return ``
+    }
+    return dict_get(row, key)
+}
+
+// 2×2 32bpp BMP（70 字节）的十六进制表示：BITMAPFILEHEADER + BITMAPINFOHEADER + 4 像素
+function bmp_hex() :
+{
+    var string h = `424d` + `46000000` + `00000000` + `36000000`
+    h = h + `28000000` + `02000000` + `02000000` + `01002000`
+    h = h + `00000000` + `10000000` + `00000000` + `00000000`
+    h = h + `00000000` + `00000000`
+    h = h + `ff0000ff` + `00ff00ff` + `0000ffff` + `ffffffff`
+    return h
+}
+
+// ---------------------------------------------------------------------------
+// 准备
+// ---------------------------------------------------------------------------
+
+print(`=== formats（图片/文件/富文本）验收测试 ===`)
+
+section(`前置条件`)
+var bool plugin_ok = winclip.available()
+check(plugin_ok, `winclip 插件已加载`)
+
+var string root = dir_current() + `/_formattest`
+dir_create(root)
+var int ok = store.init(root)
+check(ok == 1, `store.init 返回 1`)
+check(dir_exists(store.blobs_dir()) == 1, `init 建出 data/blobs 目录`)
+store.clear()
+
+// 探测剪贴板是否可访问（需要交互式窗口站）
+var bool clip_ok = false
+if (plugin_ok) {
+    var string probe = `__clipz_fmt_probe__`
+    var int pw = winclip.clip_write(probe)
+    var string prb = winclip.clip_read()
+    clip_ok = (pw == 1 && prb == probe)
+}
+if (clip_ok) {
+    print(`  剪贴板可访问 → 运行图片/文件实机采集`)
+} else {
+    print(`  剪贴板不可访问 → C 层实机用例 SKIP；请在交互式桌面上重跑`)
+}
+
+// ---------------------------------------------------------------------------
+// A. store 层 kind/blob 确定性（始终运行）
+// ---------------------------------------------------------------------------
+
+section(`config: 采集开关默认值`)
+check(config.default_of(`capture_image`) == true, `capture_image 默认 true`)
+check(config.default_of(`capture_files`) == true, `capture_files 默认 true`)
+check(config.default_of(`capture_rich`) == true, `capture_rich 默认 true`)
+
+section(`store: kind/blob_path 列与 get_row`)
+store.clear()
+var int t1 = store.record(`纯文本 hello`, `WinT`, `pt.exe`, 1000)
+var dict r1 = store.get_row(t1)
+check(dict_get(r1, `kind`) == `text`, `默认(4 参)记录 kind=text`)
+check(dict_get(r1, `blob_path`) == ``, `文本记录 blob_path 为空`)
+check(dict_get(r1, `content`) == `纯文本 hello`, `content 原样存取`)
+check(str_len(dict_get(r1, `hash`)) == 64, `hash 为 64 位十六进制`)
+check(dict_get(r1, `hash`) == store.hash_content(`纯文本 hello`), `无 key 时 hash=内容指纹`)
+
+var int t2 = store.record(`富文本正文`, `WinR`, `pr.exe`, 2000, `rich`)
+check(dict_get(store.get_row(t2), `kind`) == `rich`, `rich 记录 kind=rich`)
+
+var int im = store.record(`图片 10×10`, `WinI`, `pi.exe`, 3000, `image`, `deadbeef.bmp`, `customkey123`)
+var dict rim = store.get_row(im)
+check(dict_get(rim, `kind`) == `image`, `image 记录 kind=image`)
+check(dict_get(rim, `blob_path`) == `deadbeef.bmp`, `blob_path 存相对路径`)
+check(dict_get(rim, `hash`) == `customkey123`, `显式 key 覆盖内容指纹`)
+
+var string paths = `C:\\a\\f1.txt\nC:\\a\\f2.txt`
+var int fi = store.record(paths, `WinF`, `pf.exe`, 4000, `files`, ``, `fkey`)
+var dict rfi = store.get_row(fi)
+check(dict_get(rfi, `kind`) == `files`, `files 记录 kind=files`)
+check(dict_get(rfi, `content`) == paths, `files 内容为路径列表（含换行）`)
+
+section(`store: recent 暴露 kind/blob_path`)
+store.clear()
+store.record(`图片 5×5`, `W`, `p`, 9000, `image`, `zz.bmp`, `kz`)
+var list rows = store.recent(10)
+check(cell(rows, 0, `kind`) == `image`, `recent 返回 kind 列`)
+check(cell(rows, 0, `blob_path`) == `zz.bmp`, `recent 返回 blob_path 列`)
+
+section(`store: 内容寻址去重（按 key 指纹）`)
+store.clear()
+var int d1 = store.record(`caption A`, `W`, `p`, 5000, `image`, `a.bmp`, `samekey`)
+var int d2 = store.record(`caption B`, `W`, `p`, 6000, `image`, `b.bmp`, `samekey`)
+check(d1 > 0 && d1 == d2, `相同 key 连续记录 → 复用同一 id`)
+check(store.count() == 1, `去重后仅 1 条`)
+
+store.clear()
+var int n1 = store.record(`图片 100×100`, `W`, `p`, 7000, `image`, `x.bmp`, `keyX`)
+var int n2 = store.record(`图片 100×100`, `W`, `p`, 8000, `image`, `y.bmp`, `keyY`)
+check(n1 > 0 && n2 > 0 && n1 != n2, `同标题不同 key → 两条独立记录（图片按字节指纹去重）`)
+check(store.count() == 2, `总数 2`)
+
+section(`store: 路径助手`)
+check(str_ends_with(store.blobs_dir(), `/data/blobs`), `blobs_dir 以 /data/blobs 结尾`)
+check(str_ends_with(store.blob_path(`q.bmp`), `/data/blobs/q.bmp`), `blob_path 拼接绝对路径`)
+check(store.blob_path(``) == ``, `blob_path 空输入返回空串`)
+
+section(`store: blob 生命周期（delete/clear 同步清理）`)
+store.clear()
+var string rel = `lifecycle.bmp`
+var string abs = store.blob_path(rel)
+file_write(abs, `fakebmpdata`)
+check(file_exists(abs) == 1, `blob 文件已落盘`)
+var int lid = store.record(`图片 1×1`, `W`, `p`, 10000, `image`, rel, `lk`)
+store.delete(lid)
+check(file_exists(abs) == 0, `delete 图片记录 → 同步删除 blob 文件`)
+
+store.clear()
+var string rel2 = `purge.bmp`
+var string abs2 = store.blob_path(rel2)
+file_write(abs2, `x`)
+store.record(`图片 2×2`, `W`, `p`, 11000, `image`, rel2, `pk`)
+check(file_exists(abs2) == 1, `clear 前 blob 存在`)
+store.clear()
+check(file_exists(abs2) == 0, `clear() 清空 blob 目录`)
+
+// ---------------------------------------------------------------------------
+// B. panel 纯逻辑类型标注（始终运行）
+// ---------------------------------------------------------------------------
+
+section(`panel: base_name / files_title`)
+check(panel.base_name(`C:\\dir\\file.txt`) == `file.txt`, `base_name 反斜杠路径取文件名`)
+check(panel.base_name(`/unix/dir/img.png`) == `img.png`, `base_name 正斜杠路径取文件名`)
+check(panel.base_name(`bare`) == `bare`, `base_name 无分隔回退整串`)
+check(panel.files_title(`C:\\a\\one.txt`) == `[文件] one.txt`, `files_title 单文件`)
+check(panel.files_title(`C:\\a\\one.txt\nD:\\b\\two.txt`) == `[文件] one.txt 等 2 项`, `files_title 多文件带数量`)
+
+section(`panel: row_kind / item_title`)
+var dict rk = dict_new()
+dict_set(rk, `kind`, `image`)
+check(panel.row_kind(rk) == `image`, `row_kind 读取 kind`)
+check(panel.row_kind(dict_new()) == `text`, `row_kind 缺失回退 text`)
+check(panel.item_title(`image`, `图片 8×8`) == `图片 8×8`, `item_title 图片用尺寸标题`)
+check(panel.item_title(`image`, ``) == `[图片]`, `item_title 图片空内容占位`)
+check(panel.item_title(`files`, `C:\\a\\z.txt`) == `[文件] z.txt`, `item_title 文件用文件名`)
+check(panel.item_title(`text`, `hello`) == `hello`, `item_title 文本用摘要`)
+check(panel.item_title(`rich`, `rich body`) == `rich body`, `item_title 富文本用摘要`)
+
+section(`panel: item_desc 类型标注`)
+check(panel.item_desc(`image`, `Win`) == `图片 · Win`, `item_desc 图片标注`)
+check(panel.item_desc(`files`, `Win`) == `文件 · Win`, `item_desc 文件标注`)
+check(panel.item_desc(`rich`, `Win`) == `富文本 · Win`, `item_desc 富文本标注`)
+check(panel.item_desc(`text`, `Win`) == `Win`, `item_desc 文本仅窗口名`)
+check(panel.item_desc(`text`, ``) == `(未知窗口)`, `item_desc 空窗口占位`)
+
+// ---------------------------------------------------------------------------
+// C. 剪贴板图片/文件实机采集（clip_ok 时运行）
+// ---------------------------------------------------------------------------
+
+if (clip_ok) {
+    store.clear()
+    watcher.clear_self_write()
+    watcher.start()
+
+    section(`剪贴板图片采集（CF_DIB 往返 + 内容寻址）`)
+    var string bmp_path = root + `/t.bmp`
+    file_write_stream(bmp_path, hexstr_to_stream(bmp_hex()))
+    var int wr = winclip.clip_write_image(bmp_path)
+    check(wr == 1, `clip_write_image 返回 1`)
+    check(winclip.clip_format() == `image`, `clip_format 探测为 image`)
+    var int imgid = watcher.poll_once()
+    check(imgid > 0, `poll_once 采集到图片记录`)
+    var dict rimg = store.get_row(imgid)
+    check(dict_get(rimg, `kind`) == `image`, `图片记录 kind=image`)
+    var string irel = dict_get(rimg, `blob_path`)
+    check(str_len(irel) == 68 && str_ends_with(irel, `.bmp`), `blob_path 为内容寻址 <64hex>.bmp（实际 ${str_len(irel)}）`)
+    var string iabs = store.blob_path(irel)
+    check(file_exists(iabs) == 1, `图片 blob 已落盘`)
+    check(file_size(iabs) > 0, `图片 blob 非空`)
+    check(str_starts_with(dict_get(rimg, `content`), `图片 `), `图片 content 为尺寸标题`)
+
+    var int cnt_img = store.count()
+    winclip.clip_write_image(bmp_path)              // 再写同一图片，序列号变化
+    var int imgid2 = watcher.poll_once()
+    check(imgid2 == imgid, `相同图片再次采集 → 复用同 id（内容寻址去重）`)
+    check(store.count() == cnt_img, `图片去重后总数不变`)
+
+    section(`剪贴板文件采集（CF_HDROP 往返）`)
+    var string f1 = root + `/tf1.txt`
+    var string f2 = root + `/tf2.txt`
+    file_write(f1, `a`)
+    file_write(f2, `b`)
+    var string fpaths = f1 + `\n` + f2
+    var int wf = winclip.clip_write_files(fpaths)
+    check(wf == 1, `clip_write_files 返回 1`)
+    check(winclip.clip_format() == `files`, `clip_format 探测为 files`)
+    var int fid = watcher.poll_once()
+    check(fid > 0, `poll_once 采集到文件记录`)
+    var dict rf = store.get_row(fid)
+    check(dict_get(rf, `kind`) == `files`, `文件记录 kind=files`)
+    check(str_find(dict_get(rf, `content`), `tf1.txt`) >= 0, `文件 content 含 tf1.txt`)
+    check(str_find(dict_get(rf, `content`), `tf2.txt`) >= 0, `文件 content 含 tf2.txt`)
+    check(dict_get(rf, `blob_path`) == ``, `文件记录无 blob_path`)
+
+    section(`回填防自激（写回剪贴板不被再次记录，§10.3）`)
+    // 图片：用记录里存的字节 hash 标记自写 → 写回同一图片 → poll_once 应识别并跳过
+    watcher.mark_self_write_key(dict_get(rimg, `hash`))
+    winclip.clip_write_image(store.blob_path(irel))
+    var int img_self = watcher.poll_once()
+    check(img_self == 0, `图片回填命中自写标记 → 不再入库`)
+    watcher.clear_self_write()
+    // 文件：用记录里存的路径 hash 标记自写 → 写回同一路径列表 → poll_once 应跳过
+    watcher.mark_self_write_key(dict_get(rf, `hash`))
+    winclip.clip_write_files(dict_get(rf, `content`))
+    var int f_self = watcher.poll_once()
+    check(f_self == 0, `文件回填命中自写标记 → 不再入库`)
+    watcher.clear_self_write()
+
+    section(`采集开关生效（capture_files=false 时不入库）`)
+    config.parse_text(`capture_files=false`)
+    watcher.start()                                 // 重新读取开关（基线推进到当前序列号）
+    var int cnt_off = store.count()
+    winclip.clip_write_files(fpaths)                // 序列号变化
+    var int fid_off = watcher.poll_once()
+    check(fid_off == 0, `capture_files=false 时文件不采集`)
+    check(store.count() == cnt_off, `关闭开关后总数不变`)
+    config.reset()
+    watcher.start()                                 // 恢复默认开关
+} else {
+    section(`剪贴板图片/文件实机采集`)
+    skip(`剪贴板不可访问，跳过图片/文件实机采集（A、B 层已确定性覆盖存储与标注）`)
+}
+
+// ---------------------------------------------------------------------------
+// 收尾
+// ---------------------------------------------------------------------------
+
+section(`收尾`)
+watcher.stop()
+store.clear()
+store.close()
+file_delete(root + `/t.bmp`)
+file_delete(root + `/tf1.txt`)
+file_delete(root + `/tf2.txt`)
+file_delete(root + `/data/clipz.db`)
+
+print(``)
+print(`=== 结果：${_pass} 通过, ${_fail} 失败, ${_skip} 跳过 ===`)
+if (_fail == 0 && _skip == 0) {
+    print(`图片/文件/富文本格式处理验收通过 ✓`)
+} else if (_fail == 0) {
+    print(`存储与标注层用例通过；剪贴板实机用例被跳过 —— 请在交互式桌面上重跑以完成完整验收`)
+} else {
+    print(`格式处理存在失败项 ✗`)
+}

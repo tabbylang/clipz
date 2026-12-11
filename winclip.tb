@@ -48,6 +48,61 @@ function clip_write(text) :
 }
 
 // ---------------------------------------------------------------------------
+// 非文本格式（图片 / 文件 / 富文本探测）
+// ---------------------------------------------------------------------------
+
+// 探测剪贴板当前最佳格式标签：
+//   `files`（CF_HDROP）> `image`（CF_DIB/CF_DIBV5/CF_BITMAP）>
+//   `rich`（文本 + HTML Format / RTF）> `text`（CF_UNICODETEXT）> ``（无）
+// 插件不可用时返回 ``（不采集）。
+function clip_format() :
+{
+    if (_loaded) {
+        return winclip_clip_format()
+    }
+    return ``
+}
+
+// 把剪贴板图片保存为 BMP 文件到 path。
+// 返回 dict：{ok:1|0, width, height, bytes}；插件不可用返回 {ok:0}。
+function clip_save_image(path) :
+{
+    if (_loaded) {
+        return winclip_clip_save_image(path)
+    }
+    var dict d = dict_new()
+    dict_set(d, `ok`, 0)
+    return d
+}
+
+// 把 BMP 文件写回剪贴板（CF_DIB + CF_BITMAP）。返回 1=成功，负数=错误码。
+function clip_write_image(path) :
+{
+    if (_loaded) {
+        return winclip_clip_write_image(path)
+    }
+    return 0
+}
+
+// 读取剪贴板文件列表（CF_HDROP），返回以 `\n` 连接的 UTF-8 路径串；无则空串。
+function clip_read_files() :
+{
+    if (_loaded) {
+        return winclip_clip_read_files()
+    }
+    return ``
+}
+
+// 把以 `\n` 连接的路径串写回剪贴板为 CF_HDROP。返回 1=成功，负数=错误码。
+function clip_write_files(paths) :
+{
+    if (_loaded) {
+        return winclip_clip_write_files(paths)
+    }
+    return 0
+}
+
+// ---------------------------------------------------------------------------
 // 窗口信息
 // ---------------------------------------------------------------------------
 

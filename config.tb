@@ -8,7 +8,7 @@
 //     · cfg 未显式给出 home 时，把解析出的 ROOT 落到 home，使 store.init(``) 用到同一根目录。
 //     · get(key) 优先返回 cfg 覆盖值，否则返回默认值。
 
-var string VERSION = `0.1.0-m6`
+var string VERSION = `0.2.0-m7`
 
 // 默认配置。load() 会用 clipz.cfg 覆盖同名键（写入 VALUES）。
 var dict DEFAULTS = dict_new()
@@ -28,6 +28,11 @@ function init_defaults() :
     dict_set(DEFAULTS, `max_content_kb`,   256)
     dict_set(DEFAULTS, `home`,             ``)
     dict_set(DEFAULTS, `dedup_move_top`,   false)
+    // 非文本格式采集开关（M7）：图片落盘 data/blobs、文件记录 CF_HDROP 路径、
+    // 富文本按纯文本采集并在列表标注。关闭 capture_rich 时富文本退化为纯文本记录。
+    dict_set(DEFAULTS, `capture_image`,    true)
+    dict_set(DEFAULTS, `capture_files`,    true)
+    dict_set(DEFAULTS, `capture_rich`,     true)
     return 0
 }
 
