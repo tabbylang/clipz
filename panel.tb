@@ -71,19 +71,13 @@ function summarize(content) :
     return first
 }
 
-// 组装一条列表项文本：`内容摘要  ·  窗口标题  ·  时间`
-function format_row(content, title, created) :
+// 描述槽位（detail 样式第二行）：来源窗口名；空则占位。
+function window_desc(title) :
 {
-    var string w = title
-    if (str_len(w) == 0) {
-        w = `(未知窗口)`
+    if (str_len(title) == 0) {
+        return `(未知窗口)`
     }
-    var string row = summarize(content) + `  ·  ` + w
-    var string t = format_time(created)
-    if (str_len(t) > 0) {
-        row = row + `  ·  ` + t
-    }
-    return row
+    return title
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +101,7 @@ function build() :
                              command: `panel.on_search_submit`)
     gui.pack(search_entry, side: `top`, fill: `x`)
 
-    // 范围单选组（group 相同即一组，默认「全部」）
+    // 范围单选组（左）+ 删除/清空按钮（右）**同一行**（group 相同即一组，默认「全部」）
     var int scopebar = gui.frame(top)
     gui.pack(scopebar, side: `top`, fill: `x`, pady: 4)
     var int r_all     = gui.radio(scopebar, `全部`, `scope`, value: `all`,     checked: true, command: `panel.on_scope_change`)
@@ -117,18 +111,16 @@ function build() :
     gui.pack(r_content, side: `left`, padx: 4)
     gui.pack(r_window,  side: `left`, padx: 4)
     scope_radio = r_all
-
-    // 删除 / 清空按钮（靠右）
-    var int btnbar = gui.frame(top)
-    gui.pack(btnbar, side: `top`, fill: `x`, pady: 2)
-    var int del_btn   = gui.button(btnbar, `删除选中`, command: `panel.on_delete`)
-    var int clear_btn = gui.button(btnbar, `清空`,     command: `panel.on_clear`)
+    var int del_btn   = gui.button(scopebar, `删除选中`, command: `panel.on_delete`)
+    var int clear_btn = gui.button(scopebar, `清空`,     command: `panel.on_clear`)
     gui.pack(clear_btn, side: `right`, padx: 4)
     gui.pack(del_btn,   side: `right`, padx: 4)
 
     // --- 中部列表 ---
     // 不绑 command：单击/方向键仅在 listbox 内部改变选中（不发回填），双击/回车才 on_submit 回填。
+    // detail 样式三槽位：标题=内容摘要、描述(desc)=窗口名、右侧元信息(meta)=时间；不传 icons（省略图标列）。
     list_box = gui.listbox(win, height: 16, selectmode: `single`, scrollbar: true,
+                           style: `detail`, desc_lines: 1,
                            on_submit: `panel.on_item_click`)
     gui.pack(list_box, side: `top`, fill: `both`, expand: true, padx: 8, pady: 4)
 
@@ -248,20 +240,25 @@ function _reload() :
     return list_size(rows)
 }
 
-// 把查询结果渲染进 listbox，并重建 行号→id 映射。
+// 把查询结果渲染进 listbox（detail 样式三槽位），并重建 行号→id 映射。
+//   标题(title)=内容摘要  描述(desc)=窗口名  元信息(meta)=时间；图标省略。
 function _render(rows) :
 {
     _ids = list_new()
-    var list items = list_new()
+    var list titles = list_new()
+    var list descs  = list_new()
+    var list metas  = list_new()
     var int i = 0
     var int n = list_size(rows)
     while (i < n) {
         var dict r = list_get(rows, i)
-        list_push(_ids, dict_get(r, `id`))
-        list_push(items, format_row(dict_get(r, `content`), dict_get(r, `win_title`), dict_get(r, `created`)))
+        list_push(_ids,   dict_get(r, `id`))
+        list_push(titles, summarize(dict_get(r, `content`)))
+        list_push(descs,  window_desc(dict_get(r, `win_title`)))
+        list_push(metas,  format_time(dict_get(r, `created`)))
         i = i + 1
     }
-    gui.listbox_set(list_box, items)
+    gui.listbox_set(list_box, titles, descs: descs, metas: metas)
     return n
 }
 
@@ -340,6 +337,24 @@ function visible_id(i) :
         return 0
     }
     return list_get(_ids, i)
+}
+
+// 当前列表第 i 行的描述槽位（detail 样式：窗口名；越界/未构建返回空串）
+function visible_desc(i) :
+{
+    if (list_box == 0 || i < 0 || i >= list_size(_ids)) {
+        return ``
+    }
+    return gui.listbox_get(list_box, i, `desc`)
+}
+
+// 当前列表第 i 行的元信息槽位（detail 样式：时间；越界/未构建返回空串）
+function visible_meta(i) :
+{
+    if (list_box == 0 || i < 0 || i >= list_size(_ids)) {
+        return ``
+    }
+    return gui.listbox_get(list_box, i, `meta`)
 }
 
 // 选中行对应的 clip id（无选择/越界返回 0）——删除/回填用

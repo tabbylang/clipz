@@ -2,7 +2,7 @@
 // 见 docs/设计文档.md §14 M4：搜索框/范围/列表/删除/清空/状态条，手动搜索、删除、清空、显示均工作。
 //
 // 分两层：
-//   A. 纯逻辑（始终运行）：行摘要 summarize、时间格式化 format_time、行组装 format_row。
+//   A. 纯逻辑（始终运行）：行摘要 summarize、时间格式化 format_time、描述槽位 window_desc。
 //      这些是列表「显示」的核心，无需窗口即可确定性断言。
 //   B. GUI 集成（offscreen 可用时运行）：构建面板 → 校验列表映射（行号→id）、
 //      程序化搜索、删除选中、清空刷新。用 SDL offscreen 视频驱动无头运行，
@@ -77,13 +77,9 @@ check(str_len(ft) == 14, `毫秒→本地时间 MM-DD HH:MM:SS 定长 14（实�
 check(str_char_at(ft, 2) == `-` && str_char_at(ft, 5) == ` `, `日期分隔符位置正确`)
 check(str_char_at(ft, 8) == `:` && str_char_at(ft, 11) == `:`, `时间分隔符位置正确`)
 
-section(`format_row 行组装`)
-check(panel.format_row(`hello`, `Win`, 0) == `hello  ·  Win`, `无时间戳时省略时间段`)
-check(panel.format_row(`hello`, ``, 0) == `hello  ·  (未知窗口)`, `空标题占位 (未知窗口)`)
-var string row_t = panel.format_row(`hello`, `Win`, 1000)
-check(str_starts_with(row_t, `hello  ·  Win  ·  `), `含时间戳时追加时间段`)
-var string row_long = panel.format_row(str_repeat(`y`, 100), `W`, 0)
-check(str_starts_with(row_long, str_repeat(`y`, 80) + `…  ·  W`), `长内容行首被摘要截断`)
+section(`window_desc 描述槽位（窗口名）`)
+check(panel.window_desc(`Win`) == `Win`, `有窗口名原样返回`)
+check(panel.window_desc(``) == `(未知窗口)`, `空窗口名占位 (未知窗口)`)
 
 // ---------------------------------------------------------------------------
 // B. GUI 集成（offscreen 可用时运行）
@@ -129,6 +125,11 @@ if (gui_ok) {
     check(panel.visible_id(1) == id_b, `第 1 行是 id_b`)
     check(panel.visible_id(2) == id_a, `第 2 行是 id_a`)
     check(panel.visible_id(9) == 0, `越界行返回 0`)
+    // detail 样式三槽位接线：标题=内容摘要、描述=窗口名、元信息=时间（图标省略）
+    check(panel.visible_desc(0) == `WinC`, `第 0 行描述槽位=窗口名 WinC`)
+    check(panel.visible_desc(2) == `WinA`, `第 2 行描述槽位=窗口名 WinA`)
+    check(panel.visible_meta(0) == panel.format_time(3000), `第 0 行元信息槽位=时间`)
+    check(panel.visible_meta(9) == ``, `越界行槽位返回空串`)
 
     section(`程序化搜索（内容 / 全部）`)
     panel.set_query(`alpha`)

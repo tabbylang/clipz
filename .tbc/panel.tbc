@@ -321,16 +321,12 @@ V,1
 2,}
 5,}
 0,75
-1,10
-2,function format_row(content, title, created) :
+1,6
+2,function window_desc(title) :
 3,function
-3,format_row
+3,window_desc
 5,(
-3,content
-5,,
 3,title
-5,,
-3,created
 5,)
 5,:
 0,76
@@ -338,99 +334,37 @@ V,1
 2,{
 5,{
 0,77
-1,5
-2,var string w = title
-3,var
-3,string
-3,w
-5,=
-3,title
-0,78
 1,10
-2,if (str_len(w) == 0) {
+2,if (str_len(title) == 0) {
 3,if
 5,(
 3,str_len
 5,(
-3,w
+3,title
 5,)
 5,==
 6,0
 5,)
 5,{
-0,79
-1,3
-2,w = `(未知窗口)`
-3,w
-5,=
-7,(未知窗口)
-0,80
-1,1
-2,}
-5,}
-0,81
-1,12
-2,var string row = summarize(content) + `  ·  ` + w
-3,var
-3,string
-3,row
-5,=
-3,summarize
-5,(
-3,content
-5,)
-5,+
-7,  ·  
-5,+
-3,w
-0,82
-1,8
-2,var string t = format_time(created)
-3,var
-3,string
-3,t
-5,=
-3,format_time
-5,(
-3,created
-5,)
-0,83
-1,10
-2,if (str_len(t) > 0) {
-3,if
-5,(
-3,str_len
-5,(
-3,t
-5,)
-5,>
-6,0
-5,)
-5,{
-0,84
-1,7
-2,row = row + `  ·  ` + t
-3,row
-5,=
-3,row
-5,+
-7,  ·  
-5,+
-3,t
-0,85
-1,1
-2,}
-5,}
-0,86
+0,78
 1,2
-2,return row
+2,return `(未知窗口)`
 3,return
-3,row
-0,87
+7,(未知窗口)
+0,79
 1,1
 2,}
 5,}
-0,94
+0,80
+1,2
+2,return title
+3,return
+3,title
+0,81
+1,1
+2,}
+5,}
+0,88
 1,5
 2,function build() :
 3,function
@@ -438,11 +372,11 @@ V,1
 5,(
 5,)
 5,:
-0,95
+0,89
 1,1
 2,{
 5,{
-0,96
+0,90
 1,7
 2,if (win != 0) {
 3,if
@@ -452,16 +386,16 @@ V,1
 6,0
 5,)
 5,{
-0,97
+0,91
 1,2
 2,return win
 3,return
 3,win
-0,98
+0,92
 1,1
 2,}
 5,}
-0,99
+0,93
 1,20
 2,win = gui.window(`ClipZ`, 560, 480, topmost: true, resizable: true)
 3,win
@@ -484,7 +418,7 @@ V,1
 5,:
 3,true
 5,)
-0,102
+0,96
 1,10
 2,var int top = gui.frame(win)
 3,var
@@ -497,7 +431,7 @@ V,1
 5,(
 3,win
 5,)
-0,103
+0,97
 1,22
 2,gui.pack(top, side: `top`, fill: `x`, padx: 8, pady: 6)
 3,gui
@@ -522,7 +456,7 @@ V,1
 5,:
 6,6
 5,)
-0,105
+0,99
 1,20
 2,search_entry = gui.entry(top, placeholder: `搜索内容或窗口…`,                              on_change: `panel.on_search_change`,                              command: `panel.on_search_submit`)
 3,search_entry
@@ -545,7 +479,7 @@ V,1
 5,:
 7,panel.on_search_submit
 5,)
-0,108
+0,102
 1,14
 2,gui.pack(search_entry, side: `top`, fill: `x`)
 3,gui
@@ -562,7 +496,7 @@ V,1
 5,:
 7,x
 5,)
-0,111
+0,105
 1,10
 2,var int scopebar = gui.frame(top)
 3,var
@@ -575,7 +509,7 @@ V,1
 5,(
 3,top
 5,)
-0,112
+0,106
 1,18
 2,gui.pack(scopebar, side: `top`, fill: `x`, pady: 4)
 3,gui
@@ -596,7 +530,7 @@ V,1
 5,:
 6,4
 5,)
-0,113
+0,107
 1,26
 2,var int r_all     = gui.radio(scopebar, `全部`, `scope`, value: `all`,     checked: true, command: `panel.on_scope_change`)
 3,var
@@ -625,7 +559,7 @@ V,1
 5,:
 7,panel.on_scope_change
 5,)
-0,114
+0,108
 1,22
 2,var int r_content = gui.radio(scopebar, `内容`, `scope`, value: `content`, command: `panel.on_scope_change`)
 3,var
@@ -650,7 +584,7 @@ V,1
 5,:
 7,panel.on_scope_change
 5,)
-0,115
+0,109
 1,22
 2,var int r_window  = gui.radio(scopebar, `窗口`, `scope`, value: `window`,  command: `panel.on_scope_change`)
 3,var
@@ -675,7 +609,7 @@ V,1
 5,:
 7,panel.on_scope_change
 5,)
-0,116
+0,110
 1,14
 2,gui.pack(r_all,     side: `left`, padx: 4)
 3,gui
@@ -692,7 +626,7 @@ V,1
 5,:
 6,4
 5,)
-0,117
+0,111
 1,14
 2,gui.pack(r_content, side: `left`, padx: 4)
 3,gui
@@ -709,7 +643,7 @@ V,1
 5,:
 6,4
 5,)
-0,118
+0,112
 1,14
 2,gui.pack(r_window,  side: `left`, padx: 4)
 3,gui
@@ -726,49 +660,15 @@ V,1
 5,:
 6,4
 5,)
-0,119
+0,113
 1,3
 2,scope_radio = r_all
 3,scope_radio
 5,=
 3,r_all
-0,122
-1,10
-2,var int btnbar = gui.frame(top)
-3,var
-3,int
-3,btnbar
-5,=
-3,gui
-5,.
-3,frame
-5,(
-3,top
-5,)
-0,123
-1,18
-2,gui.pack(btnbar, side: `top`, fill: `x`, pady: 2)
-3,gui
-5,.
-3,pack
-5,(
-3,btnbar
-5,,
-3,side
-5,:
-7,top
-5,,
-3,fill
-5,:
-7,x
-5,,
-3,pady
-5,:
-6,2
-5,)
-0,124
+0,114
 1,16
-2,var int del_btn   = gui.button(btnbar, `删除选中`, command: `panel.on_delete`)
+2,var int del_btn   = gui.button(scopebar, `删除选中`, command: `panel.on_delete`)
 3,var
 3,int
 3,del_btn
@@ -777,7 +677,7 @@ V,1
 5,.
 3,button
 5,(
-3,btnbar
+3,scopebar
 5,,
 7,删除选中
 5,,
@@ -785,9 +685,9 @@ V,1
 5,:
 7,panel.on_delete
 5,)
-0,125
+0,115
 1,16
-2,var int clear_btn = gui.button(btnbar, `清空`,     command: `panel.on_clear`)
+2,var int clear_btn = gui.button(scopebar, `清空`,     command: `panel.on_clear`)
 3,var
 3,int
 3,clear_btn
@@ -796,7 +696,7 @@ V,1
 5,.
 3,button
 5,(
-3,btnbar
+3,scopebar
 5,,
 7,清空
 5,,
@@ -804,7 +704,7 @@ V,1
 5,:
 7,panel.on_clear
 5,)
-0,126
+0,116
 1,14
 2,gui.pack(clear_btn, side: `right`, padx: 4)
 3,gui
@@ -821,7 +721,7 @@ V,1
 5,:
 6,4
 5,)
-0,127
+0,117
 1,14
 2,gui.pack(del_btn,   side: `right`, padx: 4)
 3,gui
@@ -838,9 +738,9 @@ V,1
 5,:
 6,4
 5,)
-0,131
-1,24
-2,list_box = gui.listbox(win, height: 16, selectmode: `single`, scrollbar: true,                            on_submit: `panel.on_item_click`)
+0,122
+1,32
+2,list_box = gui.listbox(win, height: 16, selectmode: `single`, scrollbar: true,                            style: `detail`, desc_lines: 1,                            on_submit: `panel.on_item_click`)
 3,list_box
 5,=
 3,gui
@@ -861,11 +761,19 @@ V,1
 5,:
 3,true
 5,,
+3,style
+5,:
+7,detail
+5,,
+3,desc_lines
+5,:
+6,1
+5,,
 3,on_submit
 5,:
 7,panel.on_item_click
 5,)
-0,133
+0,125
 1,26
 2,gui.pack(list_box, side: `top`, fill: `both`, expand: true, padx: 8, pady: 4)
 3,gui
@@ -894,7 +802,7 @@ V,1
 5,:
 6,4
 5,)
-0,136
+0,128
 1,10
 2,var int bottom = gui.frame(win)
 3,var
@@ -907,7 +815,7 @@ V,1
 5,(
 3,win
 5,)
-0,137
+0,129
 1,22
 2,gui.pack(bottom, side: `bottom`, fill: `x`, padx: 8, pady: 6)
 3,gui
@@ -932,7 +840,7 @@ V,1
 5,:
 6,6
 5,)
-0,138
+0,130
 1,10
 2,status_label = gui.label(bottom, ``)
 3,status_label
@@ -945,7 +853,7 @@ V,1
 5,,
 7,
 5,)
-0,139
+0,131
 1,18
 2,gui.pack(status_label, side: `left`, fill: `x`, expand: true)
 3,gui
@@ -966,7 +874,7 @@ V,1
 5,:
 3,true
 5,)
-0,140
+0,132
 1,16
 2,var int quit_btn = gui.button(bottom, `退出`, command: `panel.on_quit`)
 3,var
@@ -985,7 +893,7 @@ V,1
 5,:
 7,panel.on_quit
 5,)
-0,141
+0,133
 1,14
 2,gui.pack(quit_btn, side: `right`, padx: 4)
 3,gui
@@ -1002,7 +910,7 @@ V,1
 5,:
 6,4
 5,)
-0,144
+0,136
 1,10
 2,gui.on(win, `close`, `panel.on_close`)
 3,gui
@@ -1015,7 +923,7 @@ V,1
 5,,
 7,panel.on_close
 5,)
-0,145
+0,137
 1,10
 2,gui.on(win, `key`,   `panel.on_key`)
 3,gui
@@ -1028,22 +936,22 @@ V,1
 5,,
 7,panel.on_key
 5,)
-0,147
+0,139
 1,3
 2,_update_status()
 3,_update_status
 5,(
 5,)
-0,148
+0,140
 1,2
 2,return win
 3,return
 3,win
-0,149
+0,141
 1,1
 2,}
 5,}
-0,153
+0,145
 1,5
 2,function build_and_show() :
 3,function
@@ -1051,17 +959,17 @@ V,1
 5,(
 5,)
 5,:
-0,154
+0,146
 1,1
 2,{
 5,{
-0,155
+0,147
 1,3
 2,build()
 3,build
 5,(
 5,)
-0,156
+0,148
 1,6
 2,gui.focus(search_entry)
 3,gui
@@ -1070,28 +978,28 @@ V,1
 5,(
 3,search_entry
 5,)
-0,157
+0,149
 1,3
 2,_reload()
 3,_reload
 5,(
 5,)
-0,158
+0,150
 1,3
 2,_update_status()
 3,_update_status
 5,(
 5,)
-0,159
+0,151
 1,2
 2,return win
 3,return
 3,win
-0,160
+0,152
 1,1
 2,}
 5,}
-0,163
+0,155
 1,5
 2,function hide_panel() :
 3,function
@@ -1099,11 +1007,11 @@ V,1
 5,(
 5,)
 5,:
-0,164
+0,156
 1,1
 2,{
 5,{
-0,165
+0,157
 1,7
 2,if (search_timer != 0) {
 3,if
@@ -1113,7 +1021,7 @@ V,1
 6,0
 5,)
 5,{
-0,166
+0,158
 1,6
 2,gui.after_cancel(search_timer)
 3,gui
@@ -1122,17 +1030,17 @@ V,1
 5,(
 3,search_timer
 5,)
-0,167
+0,159
 1,3
 2,search_timer = 0
 3,search_timer
 5,=
 6,0
-0,168
+0,160
 1,1
 2,}
 5,}
-0,169
+0,161
 1,7
 2,if (win != 0) {
 3,if
@@ -1142,7 +1050,7 @@ V,1
 6,0
 5,)
 5,{
-0,170
+0,162
 1,6
 2,gui.destroy(win)
 3,gui
@@ -1151,41 +1059,41 @@ V,1
 5,(
 3,win
 5,)
-0,171
+0,163
 1,1
 2,}
 5,}
-0,172
+0,164
 1,3
 2,win          = 0
 3,win
 5,=
 6,0
-0,173
+0,165
 1,3
 2,search_entry = 0
 3,search_entry
 5,=
 6,0
-0,174
+0,166
 1,3
 2,scope_radio  = 0
 3,scope_radio
 5,=
 6,0
-0,175
+0,167
 1,3
 2,list_box     = 0
 3,list_box
 5,=
 6,0
-0,176
+0,168
 1,3
 2,status_label = 0
 3,status_label
 5,=
 6,0
-0,177
+0,169
 1,5
 2,_ids         = list_new()
 3,_ids
@@ -1193,16 +1101,16 @@ V,1
 3,list_new
 5,(
 5,)
-0,178
+0,170
 1,2
 2,return 0
 3,return
 6,0
-0,179
+0,171
 1,1
 2,}
 5,}
-0,182
+0,174
 1,5
 2,function is_visible() :
 3,function
@@ -1210,26 +1118,50 @@ V,1
 5,(
 5,)
 5,:
-0,183
+0,175
 1,1
 2,{
 5,{
-0,184
+0,176
 1,4
 2,return win != 0
 3,return
 3,win
 5,!=
 6,0
-0,185
+0,177
+1,1
+2,}
+5,}
+0,181
+1,6
+2,function show_panel(arg) :
+3,function
+3,show_panel
+5,(
+3,arg
+5,)
+5,:
+0,182
+1,1
+2,{
+5,{
+0,183
+1,4
+2,return build_and_show()
+3,return
+3,build_and_show
+5,(
+5,)
+0,184
 1,1
 2,}
 5,}
 0,189
 1,6
-2,function show_panel(arg) :
+2,function toggle_panel(arg) :
 3,function
-3,show_panel
+3,toggle_panel
 5,(
 3,arg
 5,)
@@ -1239,30 +1171,6 @@ V,1
 2,{
 5,{
 0,191
-1,4
-2,return build_and_show()
-3,return
-3,build_and_show
-5,(
-5,)
-0,192
-1,1
-2,}
-5,}
-0,197
-1,6
-2,function toggle_panel(arg) :
-3,function
-3,toggle_panel
-5,(
-3,arg
-5,)
-5,:
-0,198
-1,1
-2,{
-5,{
-0,199
 1,7
 2,if (win != 0) {
 3,if
@@ -1272,33 +1180,33 @@ V,1
 6,0
 5,)
 5,{
-0,200
+0,192
 1,3
 2,hide_panel()
 3,hide_panel
 5,(
 5,)
-0,201
+0,193
 1,2
 2,return 0
 3,return
 6,0
-0,202
+0,194
 1,1
 2,}
 5,}
-0,203
+0,195
 1,4
 2,return build_and_show()
 3,return
 3,build_and_show
 5,(
 5,)
-0,204
+0,196
 1,1
 2,}
 5,}
-0,207
+0,199
 1,6
 2,function set_hotkey_text(text) :
 3,function
@@ -1307,32 +1215,32 @@ V,1
 3,text
 5,)
 5,:
-0,208
+0,200
 1,1
 2,{
 5,{
-0,209
+0,201
 1,3
 2,_hotkey_text = text
 3,_hotkey_text
 5,=
 3,text
-0,210
+0,202
 1,3
 2,_update_status()
 3,_update_status
 5,(
 5,)
-0,211
+0,203
 1,2
 2,return 1
 3,return
 6,1
-0,212
+0,204
 1,1
 2,}
 5,}
-0,219
+0,211
 1,5
 2,function _current_scope() :
 3,function
@@ -1340,11 +1248,11 @@ V,1
 5,(
 5,)
 5,:
-0,220
+0,212
 1,1
 2,{
 5,{
-0,221
+0,213
 1,7
 2,if (scope_radio == 0) {
 3,if
@@ -1354,16 +1262,16 @@ V,1
 6,0
 5,)
 5,{
-0,222
+0,214
 1,2
 2,return `all`
 3,return
 7,all
-0,223
+0,215
 1,1
 2,}
 5,}
-0,224
+0,216
 1,10
 2,var any v = gui.get_value(scope_radio)
 3,var
@@ -1376,7 +1284,7 @@ V,1
 5,(
 3,scope_radio
 5,)
-0,225
+0,217
 1,10
 2,if (type_of(v) != `string`) {
 3,if
@@ -1389,16 +1297,16 @@ V,1
 7,string
 5,)
 5,{
-0,226
+0,218
 1,2
 2,return `all`
 3,return
 7,all
-0,227
+0,219
 1,1
 2,}
 5,}
-0,228
+0,220
 1,10
 2,if (str_len(v) == 0) {
 3,if
@@ -1411,25 +1319,25 @@ V,1
 6,0
 5,)
 5,{
-0,229
+0,221
 1,2
 2,return `all`
 3,return
 7,all
-0,230
+0,222
 1,1
 2,}
 5,}
-0,231
+0,223
 1,2
 2,return v
 3,return
 3,v
-0,232
+0,224
 1,1
 2,}
 5,}
-0,235
+0,227
 1,5
 2,function _reload() :
 3,function
@@ -1437,11 +1345,11 @@ V,1
 5,(
 5,)
 5,:
-0,236
+0,228
 1,1
 2,{
 5,{
-0,237
+0,229
 1,7
 2,if (win == 0) {
 3,if
@@ -1451,16 +1359,16 @@ V,1
 6,0
 5,)
 5,{
-0,238
+0,230
 1,2
 2,return 0
 3,return
 6,0
-0,239
+0,231
 1,1
 2,}
 5,}
-0,240
+0,232
 1,10
 2,var string q = gui.text(search_entry)
 3,var
@@ -1473,7 +1381,7 @@ V,1
 5,(
 3,search_entry
 5,)
-0,241
+0,233
 1,7
 2,var list rows = list_new()
 3,var
@@ -1483,7 +1391,7 @@ V,1
 3,list_new
 5,(
 5,)
-0,242
+0,234
 1,10
 2,if (str_len(q) == 0) {
 3,if
@@ -1496,7 +1404,7 @@ V,1
 6,0
 5,)
 5,{
-0,243
+0,235
 1,8
 2,rows = store.recent(_page_limit)
 3,rows
@@ -1507,13 +1415,13 @@ V,1
 5,(
 3,_page_limit
 5,)
-0,244
+0,236
 1,3
 2,} else {
 5,}
 3,else
 5,{
-0,245
+0,237
 1,14
 2,rows = store.search(q, _current_scope(), _page_limit)
 3,rows
@@ -1530,18 +1438,18 @@ V,1
 5,,
 3,_page_limit
 5,)
-0,246
+0,238
 1,1
 2,}
 5,}
-0,247
+0,239
 1,4
 2,_render(rows)
 3,_render
 5,(
 3,rows
 5,)
-0,248
+0,240
 1,5
 2,return list_size(rows)
 3,return
@@ -1549,11 +1457,11 @@ V,1
 5,(
 3,rows
 5,)
-0,249
+0,241
 1,1
 2,}
 5,}
-0,252
+0,245
 1,6
 2,function _render(rows) :
 3,function
@@ -1562,11 +1470,11 @@ V,1
 3,rows
 5,)
 5,:
-0,253
+0,246
 1,1
 2,{
 5,{
-0,254
+0,247
 1,5
 2,_ids = list_new()
 3,_ids
@@ -1574,17 +1482,37 @@ V,1
 3,list_new
 5,(
 5,)
-0,255
+0,248
 1,7
-2,var list items = list_new()
+2,var list titles = list_new()
 3,var
 3,list
-3,items
+3,titles
 5,=
 3,list_new
 5,(
 5,)
-0,256
+0,249
+1,7
+2,var list descs  = list_new()
+3,var
+3,list
+3,descs
+5,=
+3,list_new
+5,(
+5,)
+0,250
+1,7
+2,var list metas  = list_new()
+3,var
+3,list
+3,metas
+5,=
+3,list_new
+5,(
+5,)
+0,251
 1,5
 2,var int i = 0
 3,var
@@ -1592,7 +1520,7 @@ V,1
 3,i
 5,=
 6,0
-0,257
+0,252
 1,8
 2,var int n = list_size(rows)
 3,var
@@ -1603,7 +1531,7 @@ V,1
 5,(
 3,rows
 5,)
-0,258
+0,253
 1,7
 2,while (i < n) {
 3,while
@@ -1613,7 +1541,7 @@ V,1
 3,n
 5,)
 5,{
-0,259
+0,254
 1,10
 2,var dict r = list_get(rows, i)
 3,var
@@ -1626,9 +1554,9 @@ V,1
 5,,
 3,i
 5,)
-0,260
+0,255
 1,11
-2,list_push(_ids, dict_get(r, `id`))
+2,list_push(_ids,   dict_get(r, `id`))
 3,list_push
 5,(
 3,_ids
@@ -1640,14 +1568,14 @@ V,1
 7,id
 5,)
 5,)
-0,261
-1,28
-2,list_push(items, format_row(dict_get(r, `content`), dict_get(r, `win_title`), dict_get(r, `created`)))
+0,256
+1,14
+2,list_push(titles, summarize(dict_get(r, `content`)))
 3,list_push
 5,(
-3,items
+3,titles
 5,,
-3,format_row
+3,summarize
 5,(
 3,dict_get
 5,(
@@ -1655,14 +1583,34 @@ V,1
 5,,
 7,content
 5,)
+5,)
+5,)
+0,257
+1,14
+2,list_push(descs,  window_desc(dict_get(r, `win_title`)))
+3,list_push
+5,(
+3,descs
 5,,
+3,window_desc
+5,(
 3,dict_get
 5,(
 3,r
 5,,
 7,win_title
 5,)
+5,)
+5,)
+0,258
+1,14
+2,list_push(metas,  format_time(dict_get(r, `created`)))
+3,list_push
+5,(
+3,metas
 5,,
+3,format_time
+5,(
 3,dict_get
 5,(
 3,r
@@ -1671,7 +1619,7 @@ V,1
 5,)
 5,)
 5,)
-0,262
+0,259
 1,5
 2,i = i + 1
 3,i
@@ -1679,31 +1627,39 @@ V,1
 3,i
 5,+
 6,1
-0,263
+0,260
 1,1
 2,}
 5,}
-0,264
-1,8
-2,gui.listbox_set(list_box, items)
+0,261
+1,16
+2,gui.listbox_set(list_box, titles, descs: descs, metas: metas)
 3,gui
 5,.
 3,listbox_set
 5,(
 3,list_box
 5,,
-3,items
+3,titles
+5,,
+3,descs
+5,:
+3,descs
+5,,
+3,metas
+5,:
+3,metas
 5,)
-0,265
+0,262
 1,2
 2,return n
 3,return
 3,n
-0,266
+0,263
 1,1
 2,}
 5,}
-0,269
+0,266
 1,5
 2,function _update_status() :
 3,function
@@ -1711,11 +1667,11 @@ V,1
 5,(
 5,)
 5,:
-0,270
+0,267
 1,1
 2,{
 5,{
-0,271
+0,268
 1,7
 2,if (status_label == 0) {
 3,if
@@ -1725,16 +1681,16 @@ V,1
 6,0
 5,)
 5,{
-0,272
+0,269
 1,2
 2,return 0
 3,return
 6,0
-0,273
+0,270
 1,1
 2,}
 5,}
-0,274
+0,271
 1,5
 2,var string hk = _hotkey_text
 3,var
@@ -1742,6 +1698,33 @@ V,1
 3,hk
 5,=
 3,_hotkey_text
+0,272
+1,10
+2,if (str_len(hk) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,hk
+5,)
+5,==
+6,0
+5,)
+5,{
+0,273
+1,7
+2,hk = hotkey.display_text()
+3,hk
+5,=
+3,hotkey
+5,.
+3,display_text
+5,(
+5,)
+0,274
+1,1
+2,}
+5,}
 0,275
 1,10
 2,if (str_len(hk) == 0) {
@@ -1756,33 +1739,6 @@ V,1
 5,)
 5,{
 0,276
-1,7
-2,hk = hotkey.display_text()
-3,hk
-5,=
-3,hotkey
-5,.
-3,display_text
-5,(
-5,)
-0,277
-1,1
-2,}
-5,}
-0,278
-1,10
-2,if (str_len(hk) == 0) {
-3,if
-5,(
-3,str_len
-5,(
-3,hk
-5,)
-5,==
-6,0
-5,)
-5,{
-0,279
 1,8
 2,hk = config.get(`hotkey`)
 3,hk
@@ -1793,11 +1749,11 @@ V,1
 5,(
 7,hotkey
 5,)
-0,280
+0,277
 1,1
 2,}
 5,}
-0,281
+0,278
 1,7
 2,var string s = `热键：` + hk
 3,var
@@ -1807,7 +1763,7 @@ V,1
 7,热键：
 5,+
 3,hk
-0,282
+0,279
 1,14
 2,s = s + `   记录：` + int_to_str(store.count())
 3,s
@@ -1824,7 +1780,7 @@ V,1
 5,(
 5,)
 5,)
-0,283
+0,280
 1,5
 2,s = s + `   单击选中 / 双击·Enter 回填 / Delete 删除`
 3,s
@@ -1832,7 +1788,7 @@ V,1
 3,s
 5,+
 7,   单击选中 / 双击·Enter 回填 / Delete 删除
-0,284
+0,281
 1,8
 2,gui.set_text(status_label, s)
 3,gui
@@ -1843,16 +1799,16 @@ V,1
 5,,
 3,s
 5,)
-0,285
+0,282
 1,2
 2,return 0
 3,return
 6,0
-0,286
+0,283
 1,1
 2,}
 5,}
-0,289
+0,286
 1,5
 2,function _selected_id() :
 3,function
@@ -1860,11 +1816,11 @@ V,1
 5,(
 5,)
 5,:
-0,290
+0,287
 1,1
 2,{
 5,{
-0,291
+0,288
 1,7
 2,if (list_box == 0) {
 3,if
@@ -1874,16 +1830,16 @@ V,1
 6,0
 5,)
 5,{
-0,292
+0,289
 1,2
 2,return 0
 3,return
 6,0
-0,293
+0,290
 1,1
 2,}
 5,}
-0,294
+0,291
 1,10
 2,var any sel = gui.listbox_selection(list_box)
 3,var
@@ -1896,7 +1852,7 @@ V,1
 5,(
 3,list_box
 5,)
-0,295
+0,292
 1,10
 2,if (type_of(sel) != `list`) {
 3,if
@@ -1907,6 +1863,28 @@ V,1
 5,)
 5,!=
 7,list
+5,)
+5,{
+0,293
+1,2
+2,return 0
+3,return
+6,0
+0,294
+1,1
+2,}
+5,}
+0,295
+1,10
+2,if (list_size(sel) == 0) {
+3,if
+5,(
+3,list_size
+5,(
+3,sel
+5,)
+5,==
+6,0
 5,)
 5,{
 0,296
@@ -1920,28 +1898,6 @@ V,1
 5,}
 0,298
 1,10
-2,if (list_size(sel) == 0) {
-3,if
-5,(
-3,list_size
-5,(
-3,sel
-5,)
-5,==
-6,0
-5,)
-5,{
-0,299
-1,2
-2,return 0
-3,return
-6,0
-0,300
-1,1
-2,}
-5,}
-0,301
-1,10
 2,var int row = list_get(sel, 0)
 3,var
 3,int
@@ -1953,7 +1909,7 @@ V,1
 5,,
 6,0
 5,)
-0,302
+0,299
 1,14
 2,if (row < 0 || row >= list_size(_ids)) {
 3,if
@@ -1970,16 +1926,16 @@ V,1
 5,)
 5,)
 5,{
-0,303
+0,300
 1,2
 2,return 0
 3,return
 6,0
-0,304
+0,301
 1,1
 2,}
 5,}
-0,305
+0,302
 1,7
 2,return list_get(_ids, row)
 3,return
@@ -1989,11 +1945,11 @@ V,1
 5,,
 3,row
 5,)
-0,306
+0,303
 1,1
 2,}
 5,}
-0,310
+0,307
 1,6
 2,function refresh_list(arg) :
 3,function
@@ -2002,11 +1958,11 @@ V,1
 3,arg
 5,)
 5,:
-0,311
+0,308
 1,1
 2,{
 5,{
-0,312
+0,309
 1,7
 2,if (win == 0) {
 3,if
@@ -2016,37 +1972,37 @@ V,1
 6,0
 5,)
 5,{
-0,313
+0,310
 1,2
 2,return 0
 3,return
 6,0
-0,314
+0,311
 1,1
 2,}
 5,}
-0,315
+0,312
 1,3
 2,_reload()
 3,_reload
 5,(
 5,)
-0,316
+0,313
 1,3
 2,_update_status()
 3,_update_status
 5,(
 5,)
-0,317
+0,314
 1,2
 2,return 0
 3,return
 6,0
-0,318
+0,315
 1,1
 2,}
 5,}
-0,321
+0,318
 1,5
 2,function refresh() :
 3,function
@@ -2054,11 +2010,11 @@ V,1
 5,(
 5,)
 5,:
-0,322
+0,319
 1,1
 2,{
 5,{
-0,323
+0,320
 1,5
 2,return refresh_list(null)
 3,return
@@ -2066,11 +2022,11 @@ V,1
 5,(
 3,null
 5,)
-0,324
+0,321
 1,1
 2,}
 5,}
-0,331
+0,328
 1,5
 2,function visible_count() :
 3,function
@@ -2078,11 +2034,11 @@ V,1
 5,(
 5,)
 5,:
-0,332
+0,329
 1,1
 2,{
 5,{
-0,333
+0,330
 1,5
 2,return list_size(_ids)
 3,return
@@ -2090,11 +2046,11 @@ V,1
 5,(
 3,_ids
 5,)
-0,334
+0,331
 1,1
 2,}
 5,}
-0,337
+0,334
 1,6
 2,function visible_id(i) :
 3,function
@@ -2103,11 +2059,11 @@ V,1
 3,i
 5,)
 5,:
-0,338
+0,335
 1,1
 2,{
 5,{
-0,339
+0,336
 1,14
 2,if (i < 0 || i >= list_size(_ids)) {
 3,if
@@ -2124,16 +2080,16 @@ V,1
 5,)
 5,)
 5,{
-0,340
+0,337
 1,2
 2,return 0
 3,return
 6,0
-0,341
+0,338
 1,1
 2,}
 5,}
-0,342
+0,339
 1,7
 2,return list_get(_ids, i)
 3,return
@@ -2143,28 +2099,66 @@ V,1
 5,,
 3,i
 5,)
-0,343
+0,340
 1,1
 2,}
 5,}
-0,346
-1,5
-2,function selected_id() :
+0,343
+1,6
+2,function visible_desc(i) :
 3,function
-3,selected_id
+3,visible_desc
 5,(
+3,i
 5,)
 5,:
-0,347
+0,344
 1,1
 2,{
 5,{
-0,348
-1,4
-2,return _selected_id()
-3,return
-3,_selected_id
+0,345
+1,18
+2,if (list_box == 0 || i < 0 || i >= list_size(_ids)) {
+3,if
 5,(
+3,list_box
+5,==
+6,0
+5,||
+3,i
+5,<
+6,0
+5,||
+3,i
+5,>=
+3,list_size
+5,(
+3,_ids
+5,)
+5,)
+5,{
+0,346
+1,2
+2,return ``
+3,return
+7,
+0,347
+1,1
+2,}
+5,}
+0,348
+1,11
+2,return gui.listbox_get(list_box, i, `desc`)
+3,return
+3,gui
+5,.
+3,listbox_get
+5,(
+3,list_box
+5,,
+3,i
+5,,
+7,desc
 5,)
 0,349
 1,1
@@ -2172,9 +2166,9 @@ V,1
 5,}
 0,352
 1,6
-2,function select_row(i) :
+2,function visible_meta(i) :
 3,function
-3,select_row
+3,visible_meta
 5,(
 3,i
 5,)
@@ -2184,6 +2178,90 @@ V,1
 2,{
 5,{
 0,354
+1,18
+2,if (list_box == 0 || i < 0 || i >= list_size(_ids)) {
+3,if
+5,(
+3,list_box
+5,==
+6,0
+5,||
+3,i
+5,<
+6,0
+5,||
+3,i
+5,>=
+3,list_size
+5,(
+3,_ids
+5,)
+5,)
+5,{
+0,355
+1,2
+2,return ``
+3,return
+7,
+0,356
+1,1
+2,}
+5,}
+0,357
+1,11
+2,return gui.listbox_get(list_box, i, `meta`)
+3,return
+3,gui
+5,.
+3,listbox_get
+5,(
+3,list_box
+5,,
+3,i
+5,,
+7,meta
+5,)
+0,358
+1,1
+2,}
+5,}
+0,361
+1,5
+2,function selected_id() :
+3,function
+3,selected_id
+5,(
+5,)
+5,:
+0,362
+1,1
+2,{
+5,{
+0,363
+1,4
+2,return _selected_id()
+3,return
+3,_selected_id
+5,(
+5,)
+0,364
+1,1
+2,}
+5,}
+0,367
+1,6
+2,function select_row(i) :
+3,function
+3,select_row
+5,(
+3,i
+5,)
+5,:
+0,368
+1,1
+2,{
+5,{
+0,369
 1,18
 2,if (list_box != 0 && i >= 0 && i < list_size(_ids)) {
 3,if
@@ -2204,7 +2282,7 @@ V,1
 5,)
 5,)
 5,{
-0,355
+0,370
 1,8
 2,gui.listbox_select(list_box, i)
 3,gui
@@ -2215,7 +2293,7 @@ V,1
 5,,
 3,i
 5,)
-0,356
+0,371
 1,8
 2,gui.listbox_see(list_box, i)
 3,gui
@@ -2226,20 +2304,20 @@ V,1
 5,,
 3,i
 5,)
-0,357
+0,372
 1,1
 2,}
 5,}
-0,358
+0,373
 1,2
 2,return 0
 3,return
 6,0
-0,359
+0,374
 1,1
 2,}
 5,}
-0,362
+0,377
 1,6
 2,function set_query(q) :
 3,function
@@ -2248,11 +2326,11 @@ V,1
 3,q
 5,)
 5,:
-0,363
+0,378
 1,1
 2,{
 5,{
-0,364
+0,379
 1,7
 2,if (search_entry != 0) {
 3,if
@@ -2262,7 +2340,7 @@ V,1
 6,0
 5,)
 5,{
-0,365
+0,380
 1,8
 2,gui.set_text(search_entry, q)
 3,gui
@@ -2273,26 +2351,26 @@ V,1
 5,,
 3,q
 5,)
-0,366
+0,381
 1,1
 2,}
 5,}
-0,367
+0,382
 1,3
 2,_reload()
 3,_reload
 5,(
 5,)
-0,368
+0,383
 1,2
 2,return 0
 3,return
 6,0
-0,369
+0,384
 1,1
 2,}
 5,}
-0,378
+0,393
 1,6
 2,function refill(id) :
 3,function
@@ -2301,11 +2379,11 @@ V,1
 3,id
 5,)
 5,:
-0,379
+0,394
 1,1
 2,{
 5,{
-0,380
+0,395
 1,7
 2,if (id <= 0) {
 3,if
@@ -2315,16 +2393,16 @@ V,1
 6,0
 5,)
 5,{
-0,381
+0,396
 1,2
 2,return 0
 3,return
 6,0
-0,382
+0,397
 1,1
 2,}
 5,}
-0,383
+0,398
 1,10
 2,var string text = store.get_content(id)
 3,var
@@ -2337,7 +2415,7 @@ V,1
 5,(
 3,id
 5,)
-0,384
+0,399
 1,10
 2,if (str_len(text) == 0) {
 3,if
@@ -2350,16 +2428,16 @@ V,1
 6,0
 5,)
 5,{
-0,385
+0,400
 1,2
 2,return 0
 3,return
 6,0
-0,386
+0,401
 1,1
 2,}
 5,}
-0,387
+0,402
 1,6
 2,watcher.mark_self_write(text)
 3,watcher
@@ -2368,7 +2446,7 @@ V,1
 5,(
 3,text
 5,)
-0,388
+0,403
 1,6
 2,winclip.clip_write(text)
 3,winclip
@@ -2377,22 +2455,22 @@ V,1
 5,(
 3,text
 5,)
-0,389
+0,404
 1,3
 2,hide_panel()
 3,hide_panel
 5,(
 5,)
-0,390
+0,405
 1,2
 2,return 1
 3,return
 6,1
-0,391
+0,406
 1,1
 2,}
 5,}
-0,394
+0,409
 1,6
 2,function _row_id_from_ev(ev) :
 3,function
@@ -2401,11 +2479,11 @@ V,1
 3,ev
 5,)
 5,:
-0,395
+0,410
 1,1
 2,{
 5,{
-0,396
+0,411
 1,10
 2,var any a = dict_get(ev, `arg`)
 3,var
@@ -2418,7 +2496,7 @@ V,1
 5,,
 7,arg
 5,)
-0,397
+0,412
 1,10
 2,if (type_of(a) == `int`) {
 3,if
@@ -2431,7 +2509,7 @@ V,1
 7,int
 5,)
 5,{
-0,398
+0,413
 1,5
 2,var int row = a
 3,var
@@ -2439,7 +2517,7 @@ V,1
 3,row
 5,=
 3,a
-0,399
+0,414
 1,14
 2,if (row >= 0 && row < list_size(_ids)) {
 3,if
@@ -2456,7 +2534,7 @@ V,1
 5,)
 5,)
 5,{
-0,400
+0,415
 1,7
 2,return list_get(_ids, row)
 3,return
@@ -2466,24 +2544,24 @@ V,1
 5,,
 3,row
 5,)
-0,401
+0,416
 1,1
 2,}
 5,}
-0,402
+0,417
 1,1
 2,}
 5,}
-0,403
+0,418
 1,2
 2,return 0
 3,return
 6,0
-0,404
+0,419
 1,1
 2,}
 5,}
-0,407
+0,422
 1,6
 2,function _refill_ev(ev) :
 3,function
@@ -2492,11 +2570,11 @@ V,1
 3,ev
 5,)
 5,:
-0,408
+0,423
 1,1
 2,{
 5,{
-0,409
+0,424
 1,8
 2,var int id = _row_id_from_ev(ev)
 3,var
@@ -2507,7 +2585,7 @@ V,1
 5,(
 3,ev
 5,)
-0,410
+0,425
 1,7
 2,if (id <= 0) {
 3,if
@@ -2517,7 +2595,7 @@ V,1
 6,0
 5,)
 5,{
-0,411
+0,426
 1,5
 2,id = _selected_id()
 3,id
@@ -2525,11 +2603,11 @@ V,1
 3,_selected_id
 5,(
 5,)
-0,412
+0,427
 1,1
 2,}
 5,}
-0,413
+0,428
 1,5
 2,return refill(id)
 3,return
@@ -2537,11 +2615,11 @@ V,1
 5,(
 3,id
 5,)
-0,414
+0,429
 1,1
 2,}
 5,}
-0,421
+0,436
 1,6
 2,function on_search_change(ev) :
 3,function
@@ -2550,11 +2628,11 @@ V,1
 3,ev
 5,)
 5,:
-0,422
+0,437
 1,1
 2,{
 5,{
-0,423
+0,438
 1,7
 2,if (search_timer != 0) {
 3,if
@@ -2564,7 +2642,7 @@ V,1
 6,0
 5,)
 5,{
-0,424
+0,439
 1,6
 2,gui.after_cancel(search_timer)
 3,gui
@@ -2573,11 +2651,11 @@ V,1
 5,(
 3,search_timer
 5,)
-0,425
+0,440
 1,1
 2,}
 5,}
-0,426
+0,441
 1,10
 2,search_timer = gui.after(_debounce_ms, `panel.do_search`)
 3,search_timer
@@ -2590,16 +2668,16 @@ V,1
 5,,
 7,panel.do_search
 5,)
-0,427
+0,442
 1,2
 2,return 0
 3,return
 6,0
-0,428
+0,443
 1,1
 2,}
 5,}
-0,431
+0,446
 1,6
 2,function do_search(arg) :
 3,function
@@ -2608,32 +2686,32 @@ V,1
 3,arg
 5,)
 5,:
-0,432
+0,447
 1,1
 2,{
 5,{
-0,433
+0,448
 1,3
 2,search_timer = 0
 3,search_timer
 5,=
 6,0
-0,434
+0,449
 1,3
 2,_reload()
 3,_reload
 5,(
 5,)
-0,435
+0,450
 1,2
 2,return 0
 3,return
 6,0
-0,436
+0,451
 1,1
 2,}
 5,}
-0,439
+0,454
 1,6
 2,function on_search_submit(ev) :
 3,function
@@ -2642,11 +2720,11 @@ V,1
 3,ev
 5,)
 5,:
-0,440
+0,455
 1,1
 2,{
 5,{
-0,441
+0,456
 1,7
 2,if (search_timer != 0) {
 3,if
@@ -2656,7 +2734,7 @@ V,1
 6,0
 5,)
 5,{
-0,442
+0,457
 1,6
 2,gui.after_cancel(search_timer)
 3,gui
@@ -2665,23 +2743,23 @@ V,1
 5,(
 3,search_timer
 5,)
-0,443
+0,458
 1,3
 2,search_timer = 0
 3,search_timer
 5,=
 6,0
-0,444
+0,459
 1,1
 2,}
 5,}
-0,445
+0,460
 1,3
 2,_reload()
 3,_reload
 5,(
 5,)
-0,446
+0,461
 1,10
 2,if (list_size(_ids) > 0) {
 3,if
@@ -2694,7 +2772,7 @@ V,1
 6,0
 5,)
 5,{
-0,447
+0,462
 1,10
 2,return refill(list_get(_ids, 0))
 3,return
@@ -2707,20 +2785,20 @@ V,1
 6,0
 5,)
 5,)
-0,448
+0,463
 1,1
 2,}
 5,}
-0,449
+0,464
 1,2
 2,return 0
 3,return
 6,0
-0,450
+0,465
 1,1
 2,}
 5,}
-0,453
+0,468
 1,6
 2,function on_scope_change(ev) :
 3,function
@@ -2729,26 +2807,26 @@ V,1
 3,ev
 5,)
 5,:
-0,454
+0,469
 1,1
 2,{
 5,{
-0,455
+0,470
 1,3
 2,_reload()
 3,_reload
 5,(
 5,)
-0,456
+0,471
 1,2
 2,return 0
 3,return
 6,0
-0,457
+0,472
 1,1
 2,}
 5,}
-0,461
+0,476
 1,6
 2,function on_item_click(ev) :
 3,function
@@ -2757,11 +2835,11 @@ V,1
 3,ev
 5,)
 5,:
-0,462
+0,477
 1,1
 2,{
 5,{
-0,463
+0,478
 1,5
 2,return _refill_ev(ev)
 3,return
@@ -2769,82 +2847,15 @@ V,1
 5,(
 3,ev
 5,)
-0,464
-1,1
-2,}
-5,}
-0,467
-1,6
-2,function on_delete(ev) :
-3,function
-3,on_delete
-5,(
-3,ev
-5,)
-5,:
-0,468
-1,1
-2,{
-5,{
-0,469
-1,7
-2,var int id = _selected_id()
-3,var
-3,int
-3,id
-5,=
-3,_selected_id
-5,(
-5,)
-0,470
-1,7
-2,if (id > 0) {
-3,if
-5,(
-3,id
-5,>
-6,0
-5,)
-5,{
-0,471
-1,6
-2,store.delete(id)
-3,store
-5,.
-3,delete
-5,(
-3,id
-5,)
-0,472
-1,3
-2,_reload()
-3,_reload
-5,(
-5,)
-0,473
-1,3
-2,_update_status()
-3,_update_status
-5,(
-5,)
-0,474
-1,1
-2,}
-5,}
-0,475
-1,2
-2,return 0
-3,return
-6,0
-0,476
+0,479
 1,1
 2,}
 5,}
 0,482
 1,6
-2,function on_clear(ev) :
+2,function on_delete(ev) :
 3,function
-3,on_clear
+3,on_delete
 5,(
 3,ev
 5,)
@@ -2854,6 +2865,73 @@ V,1
 2,{
 5,{
 0,484
+1,7
+2,var int id = _selected_id()
+3,var
+3,int
+3,id
+5,=
+3,_selected_id
+5,(
+5,)
+0,485
+1,7
+2,if (id > 0) {
+3,if
+5,(
+3,id
+5,>
+6,0
+5,)
+5,{
+0,486
+1,6
+2,store.delete(id)
+3,store
+5,.
+3,delete
+5,(
+3,id
+5,)
+0,487
+1,3
+2,_reload()
+3,_reload
+5,(
+5,)
+0,488
+1,3
+2,_update_status()
+3,_update_status
+5,(
+5,)
+0,489
+1,1
+2,}
+5,}
+0,490
+1,2
+2,return 0
+3,return
+6,0
+0,491
+1,1
+2,}
+5,}
+0,497
+1,6
+2,function on_clear(ev) :
+3,function
+3,on_clear
+5,(
+3,ev
+5,)
+5,:
+0,498
+1,1
+2,{
+5,{
+0,499
 1,18
 2,if (win != 0) { gui.config(win, `topmost`, false) }
 3,if
@@ -2874,7 +2952,7 @@ V,1
 3,false
 5,)
 5,}
-0,485
+0,500
 1,28
 2,var any ans = gui.dialog(`清空确认`, `panel.build_clear_dialog`, width: 340, height: 150, parent: win, modal: true)
 3,var
@@ -2905,7 +2983,7 @@ V,1
 5,:
 3,true
 5,)
-0,486
+0,501
 1,18
 2,if (win != 0) { gui.config(win, `topmost`, true) }
 3,if
@@ -2926,7 +3004,7 @@ V,1
 3,true
 5,)
 5,}
-0,487
+0,502
 1,7
 2,if (ans != null) {
 3,if
@@ -2936,7 +3014,7 @@ V,1
 3,null
 5,)
 5,{
-0,488
+0,503
 1,5
 2,store.clear()
 3,store
@@ -2944,32 +3022,32 @@ V,1
 3,clear
 5,(
 5,)
-0,489
+0,504
 1,3
 2,_reload()
 3,_reload
 5,(
 5,)
-0,490
+0,505
 1,3
 2,_update_status()
 3,_update_status
 5,(
 5,)
-0,491
+0,506
 1,1
 2,}
 5,}
-0,492
+0,507
 1,2
 2,return 0
 3,return
 6,0
-0,493
+0,508
 1,1
 2,}
 5,}
-0,496
+0,511
 1,6
 2,function build_clear_dialog(d) :
 3,function
@@ -2978,11 +3056,11 @@ V,1
 3,d
 5,)
 5,:
-0,497
+0,512
 1,1
 2,{
 5,{
-0,498
+0,513
 1,12
 2,var int msg = gui.label(d, `确定要清空全部剪贴板历史吗？此操作不可撤销。`)
 3,var
@@ -2997,7 +3075,7 @@ V,1
 5,,
 7,确定要清空全部剪贴板历史吗？此操作不可撤销。
 5,)
-0,499
+0,514
 1,14
 2,gui.pack(msg, padx: 16, pady: 16)
 3,gui
@@ -3014,7 +3092,7 @@ V,1
 5,:
 6,16
 5,)
-0,500
+0,515
 1,10
 2,var int bar = gui.frame(d)
 3,var
@@ -3027,7 +3105,7 @@ V,1
 5,(
 3,d
 5,)
-0,501
+0,516
 1,18
 2,gui.pack(bar, side: `bottom`, fill: `x`, pady: 10)
 3,gui
@@ -3048,7 +3126,7 @@ V,1
 5,:
 6,10
 5,)
-0,502
+0,517
 1,16
 2,var int ok     = gui.button(bar, `清空`, command: `panel.clear_confirm`)
 3,var
@@ -3067,7 +3145,7 @@ V,1
 5,:
 7,panel.clear_confirm
 5,)
-0,503
+0,518
 1,16
 2,var int cancel = gui.button(bar, `取消`, command: `panel.clear_cancel`)
 3,var
@@ -3086,7 +3164,7 @@ V,1
 5,:
 7,panel.clear_cancel
 5,)
-0,504
+0,519
 1,14
 2,gui.pack(ok,     side: `right`, padx: 8)
 3,gui
@@ -3103,7 +3181,7 @@ V,1
 5,:
 6,8
 5,)
-0,505
+0,520
 1,14
 2,gui.pack(cancel, side: `right`, padx: 8)
 3,gui
@@ -3120,7 +3198,7 @@ V,1
 5,:
 6,8
 5,)
-0,506
+0,521
 1,8
 2,gui.dialog_enter(d, `panel.clear_confirm`)   // 对话框内回车 = 确认
 3,gui
@@ -3131,7 +3209,7 @@ V,1
 5,,
 7,panel.clear_confirm
 5,)
-0,507
+0,522
 1,10
 2,gui.on(d, `close`, `panel.clear_cancel`)
 3,gui
@@ -3144,16 +3222,16 @@ V,1
 5,,
 7,panel.clear_cancel
 5,)
-0,508
+0,523
 1,2
 2,return 0
 3,return
 6,0
-0,509
+0,524
 1,1
 2,}
 5,}
-0,511
+0,526
 1,6
 2,function clear_confirm(ev) :
 3,function
@@ -3162,11 +3240,11 @@ V,1
 3,ev
 5,)
 5,:
-0,512
+0,527
 1,1
 2,{
 5,{
-0,513
+0,528
 1,13
 2,gui.dialog_ok(dict_get(ev, `window`), true)
 3,gui
@@ -3182,16 +3260,16 @@ V,1
 5,,
 3,true
 5,)
-0,514
+0,529
 1,2
 2,return 0
 3,return
 6,0
-0,515
+0,530
 1,1
 2,}
 5,}
-0,517
+0,532
 1,6
 2,function clear_cancel(ev) :
 3,function
@@ -3200,11 +3278,11 @@ V,1
 3,ev
 5,)
 5,:
-0,518
+0,533
 1,1
 2,{
 5,{
-0,519
+0,534
 1,11
 2,gui.dialog_cancel(dict_get(ev, `window`))
 3,gui
@@ -3218,79 +3296,22 @@ V,1
 7,window
 5,)
 5,)
-0,520
-1,2
-2,return 0
-3,return
-6,0
-0,521
-1,1
-2,}
-5,}
-0,525
-1,6
-2,function on_quit(ev) :
-3,function
-3,on_quit
-5,(
-3,ev
-5,)
-5,:
-0,526
-1,1
-2,{
-5,{
-0,527
-1,3
-2,_quit = true
-3,_quit
-5,=
-3,true
-0,528
-1,5
-2,gui.quit()
-3,gui
-5,.
-3,quit
-5,(
-5,)
-0,529
-1,2
-2,return 0
-3,return
-6,0
-0,530
-1,1
-2,}
-5,}
-0,533
-1,5
-2,function quit_requested() :
-3,function
-3,quit_requested
-5,(
-5,)
-5,:
-0,534
-1,1
-2,{
-5,{
 0,535
 1,2
-2,return _quit
+2,return 0
 3,return
-3,_quit
+6,0
 0,536
 1,1
 2,}
 5,}
 0,540
 1,6
-2,function quit_request(arg) :
+2,function on_quit(ev) :
 3,function
-3,quit_request
+3,on_quit
 5,(
-3,arg
+3,ev
 5,)
 5,:
 0,541
@@ -3304,15 +3325,72 @@ V,1
 5,=
 3,true
 0,543
+1,5
+2,gui.quit()
+3,gui
+5,.
+3,quit
+5,(
+5,)
+0,544
 1,2
 2,return 0
 3,return
 6,0
-0,544
+0,545
 1,1
 2,}
 5,}
-0,547
+0,548
+1,5
+2,function quit_requested() :
+3,function
+3,quit_requested
+5,(
+5,)
+5,:
+0,549
+1,1
+2,{
+5,{
+0,550
+1,2
+2,return _quit
+3,return
+3,_quit
+0,551
+1,1
+2,}
+5,}
+0,555
+1,6
+2,function quit_request(arg) :
+3,function
+3,quit_request
+5,(
+3,arg
+5,)
+5,:
+0,556
+1,1
+2,{
+5,{
+0,557
+1,3
+2,_quit = true
+3,_quit
+5,=
+3,true
+0,558
+1,2
+2,return 0
+3,return
+6,0
+0,559
+1,1
+2,}
+5,}
+0,562
 1,6
 2,function on_close(ev) :
 3,function
@@ -3321,26 +3399,26 @@ V,1
 3,ev
 5,)
 5,:
-0,548
+0,563
 1,1
 2,{
 5,{
-0,549
+0,564
 1,3
 2,hide_panel()
 3,hide_panel
 5,(
 5,)
-0,550
+0,565
 1,2
 2,return 0
 3,return
 6,0
-0,551
+0,566
 1,1
 2,}
 5,}
-0,554
+0,569
 1,6
 2,function on_key(ev) :
 3,function
@@ -3349,11 +3427,11 @@ V,1
 3,ev
 5,)
 5,:
-0,555
+0,570
 1,1
 2,{
 5,{
-0,556
+0,571
 1,10
 2,var any k = dict_get(ev, `key`)
 3,var
@@ -3366,7 +3444,7 @@ V,1
 5,,
 7,key
 5,)
-0,557
+0,572
 1,10
 2,if (type_of(k) == `string`) {
 3,if
@@ -3379,7 +3457,7 @@ V,1
 7,string
 5,)
 5,{
-0,558
+0,573
 1,7
 2,if (k == `Escape`) {
 3,if
@@ -3389,19 +3467,19 @@ V,1
 7,Escape
 5,)
 5,{
-0,559
+0,574
 1,3
 2,hide_panel()
 3,hide_panel
 5,(
 5,)
-0,560
+0,575
 1,3
 2,} else {
 5,}
 3,else
 5,{
-0,560
+0,575
 1,7
 2,if ( k == `Delete` ) {
 3,if
@@ -3411,31 +3489,31 @@ V,1
 7,Delete
 5,)
 5,{
-0,561
+0,576
 1,4
 2,on_delete(ev)
 3,on_delete
 5,(
 3,ev
 5,)
-0,562
+0,577
 1,1
 2,}
 5,}
-0,562
+0,577
 1,1
 2,}
 5,}
-0,563
+0,578
 1,1
 2,}
 5,}
-0,564
+0,579
 1,2
 2,return 0
 3,return
 6,0
-0,565
+0,580
 1,1
 2,}
 5,}
