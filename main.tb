@@ -48,10 +48,10 @@ gui.destroy(init_w)
 // 新记录到达时通知面板刷新（gui.post 排到主线程执行，见 §3.2）
 watcher.set_record_handler(`panel.refresh_list`)
 
-// 热键命中时唤起面板（gui.post 排到主线程执行，见 §10.2）
-hotkey.set_show_handler(`panel.show_panel`)
+// 热键命中时切换面板：已显示则隐藏、未显示则构建/置顶（gui.post 排到主线程，见 §7.2、§10.2）
+hotkey.set_show_handler(`panel.toggle_panel`)
 
-// 托盘菜单：「打开面板」唤起面板、「退出」置退出标志（均经 gui.post 排到主线程，见 §7.2）
+// 托盘菜单：「打开面板」始终显示/置顶面板（不切换）、「退出」置退出标志（均经 gui.post 排到主线程，见 §7.2）
 tray.set_show_handler(`panel.show_panel`)
 tray.set_quit_handler(`panel.quit_request`)
 

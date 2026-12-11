@@ -166,6 +166,16 @@ if (gui_ok) {
     gui.update(0)
     check(panel.is_visible(), `重建后面板再次可见`)
     check(panel.visible_count() == 1 && panel.visible_id(0) == id_d, `重建后加载最新数据`)
+
+    section(`热键切换 toggle_panel（已显示则隐藏、隐藏则显示）`)
+    check(panel.is_visible(), `切换前可见`)
+    panel.toggle_panel(0)
+    gui.update(0)
+    check(panel.is_visible() == false, `toggle_panel 后隐藏`)
+    panel.toggle_panel(0)
+    gui.update(0)
+    check(panel.is_visible(), `再次 toggle_panel 后重新显示`)
+
     panel.hide_panel()
 } else {
     section(`GUI 集成（列表映射 / 搜索 / 删除 / 清空 / 隐藏）`)

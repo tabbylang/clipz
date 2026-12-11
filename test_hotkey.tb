@@ -185,15 +185,18 @@ if (gui_ok) {
     check(watcher.is_self_write(`beta 你好世界`), `on_item_click(arg=1) 取到 id_b 内容`)
     check(panel.is_visible() == false, `submit 回填后隐藏面板`)
 
-    section(`on_select 单击回填（回退到选中行）`)
+    section(`选中→删除 工作流（新语义：选中不回填、面板不隐藏）`)
     panel.build_and_show()
     gui.update(0)
-    panel.select_row(2)                     // 选中第 2 行 = id_a
+    panel.select_row(2)                     // 选中第 2 行 = id_a（等价单击/方向键）
     watcher.clear_self_write()
-    var dict ev_empty = dict_new()          // 无 arg → 回退用当前选中行
-    panel.on_select(ev_empty)
-    check(watcher.is_self_write(`alpha 第一条`), `on_select 无 arg 时回退到选中行 id_a`)
-    check(panel.is_visible() == false, `单击回填后隐藏面板`)
+    check(watcher.is_self_write(`alpha 第一条`) == false, `仅选中不触发回填`)
+    check(panel.is_visible(), `仅选中后面板仍可见（可继续删除）`)
+    var int cnt_before = store.count()
+    panel.on_delete(dict_new())             // 等价 Delete 键 /「删除选中」按钮
+    check(store.count() == cnt_before - 1, `on_delete 删除了选中的一条`)
+    check(panel.is_visible(), `删除后面板仍可见`)
+    panel.hide_panel()
 
     section(`gui.post(panel.show_panel) 唤起链路`)
     hotkey.set_show_handler(`panel.show_panel`)

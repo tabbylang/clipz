@@ -152,12 +152,12 @@ V,1
 5,)
 0,52
 1,6
-2,hotkey.set_show_handler(`panel.show_panel`)
+2,hotkey.set_show_handler(`panel.toggle_panel`)
 3,hotkey
 5,.
 3,set_show_handler
 5,(
-7,panel.show_panel
+7,panel.toggle_panel
 5,)
 0,55
 1,6
