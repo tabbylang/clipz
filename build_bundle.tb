@@ -1,0 +1,220 @@
+// build_bundle.tb — 用标准库 bundle 打包 ClipZ 的单文件可执行程序
+//
+// 用法（在项目根目录执行）：
+//   tabby run build_bundle.tb
+//
+// 产物：
+//   dist/clipz-windows-x64.exe   （Windows x64，本机运行时）
+//   dist/clipz-macos-arm64       （Apple Silicon，交叉打包；分发前须在 Mac 上
+//                                 codesign --force --sign - dist/clipz-macos-arm64）
+//
+// 运行时来源：优先用 TABBY_DIST（默认 $TABBY_BIN/../dist）里的预构建运行时，
+// 找不到时交给 bundle 库按内置站点下载。
+//
+// 为什么不用 bundle 的 manifest 模式：clip.tb 里同时写了
+// plugin_load(`winclip`) 与 plugin_load(`macclip`) 两个字面量，manifest 模式会把
+// 两者都当成必需插件、要求目标运行时的 plugins/ 里同时存在 winclip.dll 与
+// macclip.dll（或 .dylib），跨平台打包必然失败。这里改为 program 模式：先自己跑
+// mk 产出 .t，再显式列出 deps 与当前目标真正需要的插件，平台相关后端用 files 打进
+// 载荷的 plugins/ 目录（bundle 解压目录的 plugins/ 是插件搜索的最高优先级）。
+
+use bundle { bundle_build, bundle_inspect }
+
+const string MANIFEST = `main.manifest`
+
+// ---------------------------------------------------------------------------
+// 小工具
+// ---------------------------------------------------------------------------
+
+function norm(p) :
+{
+    return str_replace_all(p, `\\`, `/`)
+}
+
+function join(a, b) :
+{
+    if (a == ``) { return norm(b) }
+    if (str_ends_with(a, `/`)) { return norm(a) + norm(b) }
+    return norm(a) + `/` + norm(b)
+}
+
+function dirname(p) :
+{
+    var string s = norm(p)
+    var int last = -1
+    var int pos = 0
+    while (pos >= 0)
+    {
+        var int f = str_find(s, `/`, pos)
+        if (f < 0) { break }
+        last = f
+        pos = f + 1
+    }
+    if (last < 0) { return `` }
+    if (last == 0) { return `/` }
+    return str_sub(s, 0, last)
+}
+
+function tool(name) :
+{
+    var string exe = name
+    if (get_os() == `windows`) { exe = name + `.exe` }
+    var string tb = env_get(`TABBY_BIN`)
+    if (tb != ``)
+    {
+        var string p = join(tb, exe)
+        if (file_exists(p)) { return p }
+    }
+    var string exedir = dirname(exe_path())
+    var string p2 = join(exedir, exe)
+    if (file_exists(p2)) { return p2 }
+    return exe
+}
+
+function quote(s) :
+{
+    if (str_find(s, `"`) >= 0) { throw `path contains a double quote: ` + s }
+    return `"` + s + `"`
+}
+
+function run(cmd, what) :
+{
+    var int h = new_process(cmd)
+    if (h < 1) { throw `cannot run ` + what }
+    var int rc = process_wait(h, 600000)
+    var string so = process_read(h)
+    var string se = process_read_err(h)
+    process_close(h)
+    if (rc != 0)
+    {
+        throw what + ` failed (exit ` + to_string(rc) + `): ` + se + so
+    }
+    return so
+}
+
+function manifest_value(key) :
+{
+    for each (line in file_lines(MANIFEST))
+    {
+        var string s = str_trim(line)
+        if (str_starts_with(s, key + `=`))
+        {
+            return str_trim(str_sub(s, str_len(key) + 1, str_len(s)))
+        }
+    }
+    return ``
+}
+
+// 返回含目标平台 vm 二进制与 plugins/ 的运行时目录；candidate 本身或其 bin/ 子目录。
+function runtime_dir(candidate, vmfile) :
+{
+    if (file_exists(join(candidate, vmfile)) == 1)
+    {
+        if (dir_exists(join(candidate, `plugins`)) == 1) { return candidate }
+    }
+    var string sub = join(candidate, `bin`)
+    if (file_exists(join(sub, vmfile)) == 1)
+    {
+        if (dir_exists(join(sub, `plugins`)) == 1) { return sub }
+    }
+    return ``
+}
+
+function dist_root() :
+{
+    var string d = env_get(`TABBY_DIST`)
+    if (d != ``) { return norm(d) }
+    var string tb = norm(env_get(`TABBY_BIN`))
+    while (str_ends_with(tb, `/`))
+    {
+        tb = str_sub(tb, 0, str_len(tb) - 1)
+    }
+    if (tb != ``) { return join(dirname(tb), `dist`) }
+    return ``
+}
+
+// ---------------------------------------------------------------------------
+// 打包一个目标
+// ---------------------------------------------------------------------------
+
+function build_one(prog, target, out, deps, plugins, backend_file, backend_arc, rdir) :
+{
+    var dict opts = dict_new()
+    dict_set(opts, `program`, prog)
+    dict_set(opts, `target`, target)
+    dict_set(opts, `out`, out)
+    dict_set(opts, `deps`, deps)
+    dict_set(opts, `plugins`, plugins)
+    if (rdir != ``) { dict_set(opts, `runtime_dir`, rdir) }
+
+    // 平台后端插件不在运行时 plugins/ 里，直接从项目 plugins/ 打进载荷。
+    if (backend_file != ``)
+    {
+        if (file_exists(backend_file) == 0) { throw `backend plugin not found: ` + backend_file }
+        var dict files = dict_new()
+        dict_set(files, backend_arc, backend_file)
+        dict_set(opts, `files`, files)
+    }
+
+    var dict r = bundle_build(opts)
+    var dict info = bundle_inspect(out)
+    print(`  out      = ` + dict_get(r, `out`))
+    print(`  target   = ` + dict_get(r, `target`) + ` (sniff: ` + dict_get(info, `target`) + `)`)
+    print(`  runtime  = ` + dict_get(r, `runtime_source`))
+    print(`  payload  = ` + to_string(dict_get(r, `payload_size`)) + ` bytes`)
+    print(`  total    = ` + to_string(dict_get(r, `total_size`)) + ` bytes`)
+    print(`  sha256   = ` + dict_get(r, `sha256`))
+    if (dict_get(r, `resign`) != ``) { print(`  resign   = ` + dict_get(r, `resign`)) }
+    return r
+}
+
+// ---------------------------------------------------------------------------
+// 主流程
+// ---------------------------------------------------------------------------
+
+var string name = manifest_value(`name`)
+var string pkg = manifest_value(`package`)
+var string ver = manifest_value(`version`)
+if (name == `` || pkg == `` || ver == ``)
+{
+    throw `cannot read name/package/version from ` + MANIFEST
+}
+
+print(`[bundle] mk ` + MANIFEST)
+var string mkout = run(quote(tool(`mk`)) + ` ` + quote(MANIFEST), `mk`)
+if (str_find(mkout, `error`) >= 0) { print(mkout) }
+
+var string prog = name + `_` + pkg + `_` + ver + `.t`
+if (file_exists(prog) == 0) { throw `mk did not produce ` + prog }
+
+dir_create(`dist`)
+
+var string distd = dist_root()
+var string win_rdir = ``
+var string mac_rdir = ``
+if (distd != ``)
+{
+    win_rdir = runtime_dir(join(distd, `windows-x64`), `vm.exe`)
+    mac_rdir = runtime_dir(join(distd, `macos-arm64`), `vm`)
+}
+
+var list deps = list_new()
+list_push(deps, `gui`)
+
+var list win_plugins = list_new()
+list_push(win_plugins, `gui`)
+list_push(win_plugins, `sqlite`)
+list_push(win_plugins, `json`)
+
+var list mac_plugins = list_new()
+list_push(mac_plugins, `gui`)
+list_push(mac_plugins, `sqlite`)
+list_push(mac_plugins, `json`)
+
+print(`[bundle] windows-x64`)
+build_one(prog, `windows-x64`, `dist/clipz-windows-x64.exe`, deps, win_plugins, `plugins/winclip.dll`, `plugins/winclip.dll`, win_rdir)
+
+print(`[bundle] macos-arm64`)
+build_one(prog, `macos-arm64`, `dist/clipz-macos-arm64`, deps, mac_plugins, `plugins/macclip.dylib`, `plugins/macclip.dylib`, mac_rdir)
+
+print(`[bundle] done`)

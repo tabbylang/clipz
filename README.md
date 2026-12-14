@@ -89,9 +89,38 @@ tabby run clipz_com.tabby_0.1.t
 
 ### 3. 打包
 
+**普通 `.t` 包**（目标机需已安装 Tabby 运行时）：
+
 ```bash
 tabby build main.manifest      # 增量编译 + 打包，产出 clipz_com.tabby_0.1.t
 ```
+
+**单文件可执行程序**（目标机无需安装 Tabby）——用标准库 `bundle` 把 `.t`、动态 dep、原生插件与目标平台的 vm 拼成一个可执行文件：
+
+```bash
+tabby run build_bundle.tb
+```
+
+产出：
+
+| 文件 | 目标平台 | 说明 |
+|------|----------|------|
+| `dist/clipz-windows-x64.exe` | Windows x64 | 目标机需 VC++ 可再发行组件（与工具链要求一致） |
+| `dist/clipz-macos-arm64` | macOS Apple Silicon | 分发前须在 Mac 上重签名（见下） |
+
+脚本流程：先跑 `mk main.manifest` 产出 `.t`，再分别以 `program` 模式调用 `bundle_build`。没有用 bundle 的 `manifest` 模式，是因为 `clip.tb` 同时写了 ``plugin_load(`winclip`)`` 与 ``plugin_load(`macclip`)`` 两个字面量——manifest 模式会把两者都当成必需插件，要求目标运行时的 `plugins/` 里同时存在两种平台的库，跨平台打包必然失败。脚本改为显式列出 `deps=[gui]` 与当前目标所需的插件（`gui` / `sqlite` / `json`），平台后端（`plugins/winclip.dll` / `plugins/macclip.dylib`）通过 `files` 打进载荷的 `plugins/` 目录（bundled vm 优先从解压目录的 `plugins/` 加载插件，不受目标机安装影响）。
+
+**运行时来源**：优先使用 `$TABBY_BIN/../dist/` 下的预构建运行时（`dist/windows-x64`、`dist/macos-arm64/bin`；可用环境变量 `TABBY_DIST` 指定 dist 根目录）；找不到时由 bundle 库从 `https://tabby.org.cn` 下载对应版本、校验 SHA-256 后缓存到 `%LOCALAPPDATA%\tabby\runtimes\`（POSIX 为 `~/.cache/tabby/runtimes/`）。
+
+**macOS 签名**：向 vm 二进制尾部追加载荷会破坏其 ad-hoc 签名，Apple Silicon 上未签名的可执行文件会被内核拒绝。在 Windows 上打出的 mac 包，分发前必须在 Mac 上执行：
+
+```bash
+codesign --force --sign - dist/clipz-macos-arm64
+```
+
+**数据目录**：程序根目录仍按 `CLIPZ_HOME` → 命令行首参（若为目录）→ 当前工作目录解析。从终端启动时数据落在当时的 CWD；双击运行时通常落在 exe 所在目录。若希望数据固定在某处，可在快捷方式 / 启动脚本里设置 `CLIPZ_HOME`。
+
+> `dist/` 为打包产物目录，已被 `.gitignore` 忽略。
 
 ### 4. macOS 首次运行须授权
 
@@ -153,6 +182,8 @@ clipz/
 │   ├── winclip/           # winclip.c + CMakeLists.txt（Win32 源码）
 │   └── macclip/           # macclip.m + CMakeLists.txt（Cocoa 源码）
 ├── test_*.tb              # 各模块验收测试
+├── build_bundle.tb        # bundle 打包脚本（产出 Windows / macOS 单文件可执行程序）
+├── dist/                  # 打包产物（build_bundle.tb 生成，已被 .gitignore 忽略）
 ├── data/                  # 运行时生成：clipz.db + blobs/（已被 .gitignore 忽略）
 └── docs/设计文档.md        # 详细设计文档
 ```
