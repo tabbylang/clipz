@@ -14,7 +14,7 @@ ClipZ 是一个常驻系统托盘的剪贴板历史工具：后台监视系统�
 |------|------|------|
 | F1 | 记录剪贴板历史 | 后台轮询监视，内容变化即入库 |
 | F2 | 内容 / 时间 / 来源窗口 | 每条记录附带复制发生时的来源窗口标题与进程名 |
-| F3 | 本地存储 | SQLite 落在程序根目录 `data/clipz.db`，图片落 `data/blobs/` |
+| F3 | 本地存储 | SQLite 落在用户目录 `~/.clipz/data/clipz.db`，图片落 `~/.clipz/data/blobs/` |
 | F4 / F5 | 内容搜索 / 窗口搜索 | 按剪贴板文本或来源窗口标题子串检索，范围可切换「全部 / 内容 / 窗口」 |
 | F6 / F7 | 单条删除 / 一键清空 | 单条删除走列表右键菜单或 `Delete` 键；清空带二次确认对话框 |
 | F8 | 全局热键呼出 | 默认 `Ctrl+Shift+C`，任意前台应用下都能唤起（不使用系统保留的 Win+C） |
@@ -121,7 +121,9 @@ chmod +x dist/ClipZ.app/Contents/MacOS/ClipZ
 codesign --force --sign - dist/ClipZ.app
 ```
 
-**数据目录**：程序根目录仍按 `CLIPZ_HOME` → 命令行首参（若为目录）→ 当前工作目录解析。从终端启动时数据落在当时的 CWD；双击运行时通常落在 exe 所在目录。若希望数据固定在某处，可在快捷方式 / 启动脚本里设置 `CLIPZ_HOME`。
+**数据目录**：默认落在**用户目录下的 `.clipz`**（Windows `%USERPROFILE%\.clipz`，macOS `~/.clipz`），与 exe 放在哪里、从哪个目录启动都无关；换一份程序拷贝、换个目录启动，看到的仍是同一份历史。首次运行自动创建。
+
+仍可用 `CLIPZ_HOME` 环境变量或命令行首参（若为已存在目录）把数据改到别处（便携模式：指向 U 盘上的某个目录即可）。
 
 > `dist/` 为打包产物目录，Windows exe 与 macOS `.app` 均由 `build_bundle.tb` 生成在这里。
 
@@ -133,9 +135,9 @@ macOS 的全局热键基于 `CGEventTap`，需在 **系统设置 → 隐私与�
 
 ## 配置（`clipz.cfg`）
 
-配置文件为简单的 `key=value` 文本，放在**程序根目录（ROOT）**下的 `clipz.cfg`；`#` 或 `;` 开头为注释，未知键忽略。
+配置文件为简单的 `key=value` 文本，放在**数据根目录（ROOT）**下的 `clipz.cfg`，即默认 `~/.clipz/clipz.cfg`（Windows `%USERPROFILE%\.clipz\clipz.cfg`）；`#` 或 `;` 开头为注释，未知键忽略。
 
-**ROOT 解析优先级**：环境变量 `CLIPZ_HOME` → 命令行首个参数（若为已存在目录）→ 当前工作目录。
+**ROOT 解析优先级**：环境变量 `CLIPZ_HOME` → 命令行首个参数（若为已存在目录）→ **用户目录下的 `.clipz`**（取不到用户目录时才退回当前工作目录）。
 
 | 键 | 默认值 | 说明 |
 |------|--------|------|
@@ -144,7 +146,7 @@ macOS 的全局热键基于 `CGEventTap`，需在 **系统设置 → 隐私与�
 | `poll_ms` | `300` | 剪贴板轮询间隔（毫秒） |
 | `max_items` | `2000` | 历史最大条数，超出自动淘汰最旧 |
 | `max_content_kb` | `256` | 单条内容上限（KB），超出截断 |
-| `home` | （空） | 数据根目录；留空则用解析出的 ROOT |
+| `home` | （空） | 数据根目录；留空则用解析出的 ROOT（默认 `~/.clipz`） |
 | `dedup_move_top` | `false` | 重复内容是否移到列表顶部 |
 | `backend` | （空） | 空 = 自动探测；可强制 `winclip` / `macclip`（调试用） |
 | `capture_image` | `true` | 是否采集图片 |
@@ -154,7 +156,7 @@ macOS 的全局热键基于 `CGEventTap`，需在 **系统设置 → 隐私与�
 示例 `clipz.cfg`：
 
 ```ini
-# 放在程序根目录
+# 放在 ~/.clipz/clipz.cfg（Windows：%USERPROFILE%\.clipz\clipz.cfg）
 hotkey=ctrl+shift+c
 hotkey_fallback=ctrl+alt+v
 max_items=5000
@@ -187,7 +189,6 @@ clipz/
 ├── test_*.tb              # 各模块验收测试
 ├── build_bundle.tb        # bundle 打包脚本（产出 Windows / macOS 单文件可执行程序）
 ├── dist/                  # 打包产物：clipz-windows-x64.exe + ClipZ.app（build_bundle.tb 生成）
-├── data/                  # 运行时生成：clipz.db + blobs/（已被 .gitignore 忽略）
 └── docs/设计文档.md        # 详细设计文档
 ```
 
@@ -246,15 +247,16 @@ tabby run test_hotkey.tb     # 热键 + 回填链路
 tabby run test_panel.tb      # 面板 UI 交互逻辑
 tabby run test_tray.tb       # 托盘创建 / 等待 / 移除
 tabby run test_m6.tb         # 配置 / 持久化 / 容量淘汰 / 单实例 / 退出
+tabby run test_default_root.tb  # 默认数据根目录 ~/.clipz（须不带参数运行）
 ```
 
-全套在 Windows 与 macOS 上均为 **275 项断言全绿**（外加 `test_clip` 的分节验证）。
+全套在 Windows 与 macOS 上均为 **275 项断言全绿**（外加 `test_clip` 的分节验证）；`test_default_root.tb` 另有 14 项，须**不带任何程序参数**运行，否则命令行首参会覆盖默认根目录。
 
 ---
 
 ## 数据与说明
 
-- 所有历史数据**仅存于本地** `data/`（`clipz.db` + `blobs/`）；`data/` 已从版本控制移除并被 `.gitignore` 忽略。
+- 所有历史数据**仅存于本地**用户目录 `~/.clipz/data/`（`clipz.db` + `blobs/`），不写进程序目录，也不入版本控制。
 - 当前版本**不含**云同步、多设备、加密存储，也不做内容自动分组 / 智能分类。
 - 富文本（RTF / HTML）按纯文本采集并在列表标注类型；回填时写回纯文本。
 - 更多设计细节见 [`docs/设计文档.md`](docs/设计文档.md)。

@@ -1,0 +1,60 @@
+// test_default_root.tb — 默认数据根目录验收（无 CLIPZ_HOME、无命令行首参）
+// 见 docs/设计文档.md §5.1：ROOT 默认落在 <用户目录>/.clipz，而不是程序当前目录。
+//
+// 必须以「不带任何程序参数」的方式运行，否则 args[0] 会命中优先级 2：
+//   tabby run test_default_root.tb
+// 本用例会真的在 <用户目录>/.clipz 下建目录并写一条记录，验证完删除该 DB 文件。
+
+use config
+use store
+
+var int _pass = 0
+var int _fail = 0
+
+function check(cond, label) :
+{
+    if (cond) {
+        _pass = _pass + 1
+        print(`  [PASS] ${label}`)
+    } else {
+        _fail = _fail + 1
+        print(`  [FAIL] ${label}`)
+    }
+    return 0
+}
+
+print(`=== 默认数据根目录验收（~/.clipz）===`)
+
+var string expected = config.user_home() + `/.clipz`
+print(`  期望 ROOT = ${expected}`)
+print(`  当前目录 = ${dir_current()}`)
+
+check(str_len(env_get(`CLIPZ_HOME`)) == 0, `前提：未设置 CLIPZ_HOME`)
+check(arg_count() == 0, `前提：未传命令行参数`)
+check(config.resolve_root() == expected, `resolve_root 落到 <用户目录>/.clipz`)
+check(config.resolve_root() != dir_current(), `默认 ROOT 不是程序当前目录`)
+
+config.reset()
+config.load(``)
+check(config.root() == expected, `config.load 后 root() = ~/.clipz`)
+check(config.get(`home`) == expected, `cfg 未给 home 时 home 落到 ~/.clipz`)
+check(config.config_path() == expected + `/clipz.cfg`, `clipz.cfg 也在 ~/.clipz 下`)
+
+check(store.init(``) == 1, `store.init 空根成功（自动建 ~/.clipz/data）`)
+check(dir_exists(expected + `/data`) == 1, `~/.clipz/data 已建出`)
+check(dir_exists(expected + `/data/blobs`) == 1, `~/.clipz/data/blobs 已建出`)
+check(store.db_path() == expected + `/data/clipz.db`, `DB 路径 = ~/.clipz/data/clipz.db`)
+check(str_starts_with(store.blobs_dir(), expected) == 1, `图片 blob 也在 ~/.clipz 下`)
+
+// 写一条再读回，确认这个位置真的可写可用（不动用户已有历史：只删自己这条）
+var int id = store.record(`__clipz_default_root_probe__`, `probe`, `probe.exe`, timestamp_ms())
+check(id > 0, `写入探针记录成功`)
+check(store.get_content(id) == `__clipz_default_root_probe__`, `探针记录可读回`)
+store.delete(id)
+store.close()
+
+print(``)
+print(`=== 结果：${_pass} 通过, ${_fail} 失败 ===`)
+if (_fail != 0) {
+    process_exit(1)
+}

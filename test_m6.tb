@@ -5,7 +5,7 @@
 // 分层：
 //   A. 配置解析（纯逻辑）：默认值、parse_text 覆盖、类型转换、注释/未知键忽略。
 //   B. clipz.cfg 文件加载 + ROOT 解析：写入 cfg → config.load(root) → get() 返回覆盖值；
-//      home 落到 ROOT；CLIPZ_HOME 环境变量优先。
+//      home 落到 ROOT；CLIPZ_HOME 环境变量优先；默认 ROOT = <用户目录>/.clipz。
 //   C. 持久化（重启后历史仍在）：store.init → record → close → 再 init → 记录仍在。
 //   D. 容量淘汰（超限自动淘汰）：cfg max_items=5 → 插入 10 条 → 仅剩最新 5 条。
 //   E. 单实例：命名 IPC 端点被占用时第二个 listen 失败。
@@ -136,10 +136,23 @@ check(config.resolve_root() == cfgroot, `CLIPZ_HOME 设置时 resolve_root 返�
 env_set(`CLIPZ_HOME`, saved_home)
 if (str_len(saved_home) == 0) {
     check(config.resolve_root() != cfgroot || dir_current() == cfgroot,
-          `CLIPZ_HOME 清空后 resolve_root 不再返回它（回退 args/cwd）`)
+          `CLIPZ_HOME 清空后 resolve_root 不再返回它（回退 args/用户目录）`)
 } else {
     check(config.resolve_root() == saved_home, `CLIPZ_HOME 还原后 resolve_root 恢复`)
 }
+
+section(`默认 ROOT：用户目录下的 .clipz`)
+// 本测试常以「项目目录」作首参启动，args[0] 会命中优先级 2，故这里只验证
+// 默认值本身的算法（user_home / default_root）与 CLIPZ_HOME 的最高优先级；
+// 「无任何覆盖时确实落到用户目录」由 test_default_root.tb 以无参进程验证。
+var string uh = config.user_home()
+check(str_len(uh) > 0, `能取到用户目录`)
+check(str_find(uh, `\\`) < 0, `user_home 已把反斜杠归一为 /`)
+check(str_ends_with(uh, `/`) == 0, `user_home 不带尾部分隔符`)
+check(config.default_root() == uh + `/.clipz`, `default_root = <用户目录>/.clipz`)
+env_set(`CLIPZ_HOME`, cfgroot)
+check(config.resolve_root() == cfgroot, `CLIPZ_HOME 优先于用户目录默认值`)
+env_set(`CLIPZ_HOME`, saved_home)
 
 // ---------------------------------------------------------------------------
 // C. 持久化（重启后历史仍在）

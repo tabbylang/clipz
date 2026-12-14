@@ -1,5 +1,5 @@
 V,1
-0,11
+0,13
 1,5
 2,var string VERSION = `0.2.0-m7`
 3,var
@@ -7,7 +7,7 @@ V,1
 3,VERSION
 5,=
 7,0.2.0-m7
-0,14
+0,16
 1,7
 2,var dict DEFAULTS = dict_new()
 3,var
@@ -17,7 +17,7 @@ V,1
 3,dict_new
 5,(
 5,)
-0,17
+0,19
 1,7
 2,var dict VALUES = dict_new()
 3,var
@@ -27,7 +27,7 @@ V,1
 3,dict_new
 5,(
 5,)
-0,20
+0,22
 1,5
 2,var string _root = ``
 3,var
@@ -35,7 +35,15 @@ V,1
 3,_root
 5,=
 7,
-0,22
+0,25
+1,5
+2,const string DATA_DIR_NAME = `.clipz`
+3,const
+3,string
+3,DATA_DIR_NAME
+5,=
+7,.clipz
+0,27
 1,5
 2,function init_defaults() :
 3,function
@@ -43,11 +51,11 @@ V,1
 5,(
 5,)
 5,:
-0,23
+0,28
 1,1
 2,{
 5,{
-0,24
+0,29
 1,8
 2,dict_set(DEFAULTS, `hotkey`,           `ctrl+shift+c`)
 3,dict_set
@@ -58,7 +66,7 @@ V,1
 5,,
 7,ctrl+shift+c
 5,)
-0,25
+0,30
 1,8
 2,dict_set(DEFAULTS, `hotkey_fallback`,  `ctrl+alt+v`)
 3,dict_set
@@ -69,7 +77,7 @@ V,1
 5,,
 7,ctrl+alt+v
 5,)
-0,26
+0,31
 1,8
 2,dict_set(DEFAULTS, `poll_ms`,          300)
 3,dict_set
@@ -80,7 +88,7 @@ V,1
 5,,
 6,300
 5,)
-0,27
+0,32
 1,8
 2,dict_set(DEFAULTS, `max_items`,        2000)
 3,dict_set
@@ -91,7 +99,7 @@ V,1
 5,,
 6,2000
 5,)
-0,28
+0,33
 1,8
 2,dict_set(DEFAULTS, `max_content_kb`,   256)
 3,dict_set
@@ -102,7 +110,7 @@ V,1
 5,,
 6,256
 5,)
-0,29
+0,34
 1,8
 2,dict_set(DEFAULTS, `home`,             ``)
 3,dict_set
@@ -113,7 +121,7 @@ V,1
 5,,
 7,
 5,)
-0,30
+0,35
 1,8
 2,dict_set(DEFAULTS, `dedup_move_top`,   false)
 3,dict_set
@@ -124,7 +132,7 @@ V,1
 5,,
 3,false
 5,)
-0,34
+0,39
 1,8
 2,dict_set(DEFAULTS, `backend`,          ``)
 3,dict_set
@@ -135,7 +143,7 @@ V,1
 5,,
 7,
 5,)
-0,37
+0,42
 1,8
 2,dict_set(DEFAULTS, `capture_image`,    true)
 3,dict_set
@@ -146,7 +154,7 @@ V,1
 5,,
 3,true
 5,)
-0,38
+0,43
 1,8
 2,dict_set(DEFAULTS, `capture_files`,    true)
 3,dict_set
@@ -157,7 +165,7 @@ V,1
 5,,
 3,true
 5,)
-0,39
+0,44
 1,8
 2,dict_set(DEFAULTS, `capture_rich`,     true)
 3,dict_set
@@ -168,22 +176,604 @@ V,1
 5,,
 3,true
 5,)
-0,40
+0,45
 1,2
 2,return 0
 3,return
 6,0
-0,41
+0,46
 1,1
 2,}
 5,}
-0,43
+0,48
 1,3
 2,init_defaults()
 3,init_defaults
 5,(
 5,)
-0,53
+0,56
+1,5
+2,function user_home() :
+3,function
+3,user_home
+5,(
+5,)
+5,:
+0,57
+1,1
+2,{
+5,{
+0,58
+1,5
+2,var string h = ``
+3,var
+3,string
+3,h
+5,=
+7,
+0,59
+1,9
+2,if (get_os() == `windows`) {
+3,if
+5,(
+3,get_os
+5,(
+5,)
+5,==
+7,windows
+5,)
+5,{
+0,60
+1,6
+2,h = env_get(`USERPROFILE`)
+3,h
+5,=
+3,env_get
+5,(
+7,USERPROFILE
+5,)
+0,61
+1,10
+2,if (str_len(h) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,h
+5,)
+5,==
+6,0
+5,)
+5,{
+0,62
+1,8
+2,var string drive = env_get(`HOMEDRIVE`)
+3,var
+3,string
+3,drive
+5,=
+3,env_get
+5,(
+7,HOMEDRIVE
+5,)
+0,63
+1,8
+2,var string path  = env_get(`HOMEPATH`)
+3,var
+3,string
+3,path
+5,=
+3,env_get
+5,(
+7,HOMEPATH
+5,)
+0,64
+1,17
+2,if (str_len(drive) > 0 && str_len(path) > 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,drive
+5,)
+5,>
+6,0
+5,&&
+3,str_len
+5,(
+3,path
+5,)
+5,>
+6,0
+5,)
+5,{
+0,65
+1,5
+2,h = drive + path
+3,h
+5,=
+3,drive
+5,+
+3,path
+0,66
+1,1
+2,}
+5,}
+0,67
+1,1
+2,}
+5,}
+0,68
+1,10
+2,if (str_len(h) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,h
+5,)
+5,==
+6,0
+5,)
+5,{
+0,69
+1,6
+2,h = env_get(`HOME`)
+3,h
+5,=
+3,env_get
+5,(
+7,HOME
+5,)
+0,70
+1,1
+2,}
+5,}
+0,71
+1,3
+2,} else {
+5,}
+3,else
+5,{
+0,72
+1,6
+2,h = env_get(`HOME`)
+3,h
+5,=
+3,env_get
+5,(
+7,HOME
+5,)
+0,73
+1,10
+2,if (str_len(h) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,h
+5,)
+5,==
+6,0
+5,)
+5,{
+0,74
+1,6
+2,h = env_get(`USERPROFILE`)
+3,h
+5,=
+3,env_get
+5,(
+7,USERPROFILE
+5,)
+0,75
+1,1
+2,}
+5,}
+0,76
+1,1
+2,}
+5,}
+0,77
+1,10
+2,h = str_replace_all(h, `\\`, `/`)
+3,h
+5,=
+3,str_replace_all
+5,(
+3,h
+5,,
+7,\\
+5,,
+7,/
+5,)
+0,78
+1,19
+2,while (str_len(h) > 1 && str_ends_with(h, `/`) == 1) {
+3,while
+5,(
+3,str_len
+5,(
+3,h
+5,)
+5,>
+6,1
+5,&&
+3,str_ends_with
+5,(
+3,h
+5,,
+7,/
+5,)
+5,==
+6,1
+5,)
+5,{
+0,79
+1,15
+2,h = str_sub(h, 0, str_len(h) - 1)
+3,h
+5,=
+3,str_sub
+5,(
+3,h
+5,,
+6,0
+5,,
+3,str_len
+5,(
+3,h
+5,)
+5,-
+6,1
+5,)
+0,80
+1,1
+2,}
+5,}
+0,81
+1,2
+2,return h
+3,return
+3,h
+0,82
+1,1
+2,}
+5,}
+0,85
+1,6
+2,function ensure_dir(path) :
+3,function
+3,ensure_dir
+5,(
+3,path
+5,)
+5,:
+0,86
+1,1
+2,{
+5,{
+0,87
+1,12
+2,var string p = str_replace_all(path, `\\`, `/`)
+3,var
+3,string
+3,p
+5,=
+3,str_replace_all
+5,(
+3,path
+5,,
+7,\\
+5,,
+7,/
+5,)
+0,88
+1,10
+2,if (str_len(p) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,p
+5,)
+5,==
+6,0
+5,)
+5,{
+0,89
+1,2
+2,return 0
+3,return
+6,0
+0,90
+1,1
+2,}
+5,}
+0,91
+1,10
+2,if (dir_exists(p) == 1) {
+3,if
+5,(
+3,dir_exists
+5,(
+3,p
+5,)
+5,==
+6,1
+5,)
+5,{
+0,92
+1,2
+2,return 1
+3,return
+6,1
+0,93
+1,1
+2,}
+5,}
+0,94
+1,10
+2,var list parts = str_split(p, `/`)
+3,var
+3,list
+3,parts
+5,=
+3,str_split
+5,(
+3,p
+5,,
+7,/
+5,)
+0,95
+1,5
+2,var string cur = ``
+3,var
+3,string
+3,cur
+5,=
+7,
+0,96
+1,5
+2,var int i = 0
+3,var
+3,int
+3,i
+5,=
+6,0
+0,97
+1,10
+2,while (i < list_size(parts)) {
+3,while
+5,(
+3,i
+5,<
+3,list_size
+5,(
+3,parts
+5,)
+5,)
+5,{
+0,98
+1,10
+2,var string seg = list_get(parts, i)
+3,var
+3,string
+3,seg
+5,=
+3,list_get
+5,(
+3,parts
+5,,
+3,i
+5,)
+0,99
+1,10
+2,if (str_len(seg) > 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,seg
+5,)
+5,>
+6,0
+5,)
+5,{
+0,100
+1,10
+2,if (str_len(cur) == 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,cur
+5,)
+5,==
+6,0
+5,)
+5,{
+0,101
+1,3
+2,cur = seg
+3,cur
+5,=
+3,seg
+0,102
+1,3
+2,} else {
+5,}
+3,else
+5,{
+0,103
+1,7
+2,cur = cur + `/` + seg
+3,cur
+5,=
+3,cur
+5,+
+7,/
+5,+
+3,seg
+0,104
+1,1
+2,}
+5,}
+0,106
+1,19
+2,if (str_ends_with(cur, `:`) == 0 && dir_exists(cur) == 0) {
+3,if
+5,(
+3,str_ends_with
+5,(
+3,cur
+5,,
+7,:
+5,)
+5,==
+6,0
+5,&&
+3,dir_exists
+5,(
+3,cur
+5,)
+5,==
+6,0
+5,)
+5,{
+0,107
+1,10
+2,if (dir_create(cur) == 0) {
+3,if
+5,(
+3,dir_create
+5,(
+3,cur
+5,)
+5,==
+6,0
+5,)
+5,{
+0,108
+1,2
+2,return 0
+3,return
+6,0
+0,109
+1,1
+2,}
+5,}
+0,110
+1,1
+2,}
+5,}
+0,111
+1,1
+2,}
+5,}
+0,112
+1,5
+2,i = i + 1
+3,i
+5,=
+3,i
+5,+
+6,1
+0,113
+1,1
+2,}
+5,}
+0,114
+1,10
+2,if (dir_exists(p) == 1) {
+3,if
+5,(
+3,dir_exists
+5,(
+3,p
+5,)
+5,==
+6,1
+5,)
+5,{
+0,115
+1,2
+2,return 1
+3,return
+6,1
+0,116
+1,1
+2,}
+5,}
+0,117
+1,2
+2,return 0
+3,return
+6,0
+0,118
+1,1
+2,}
+5,}
+0,122
+1,5
+2,function default_root() :
+3,function
+3,default_root
+5,(
+5,)
+5,:
+0,123
+1,1
+2,{
+5,{
+0,124
+1,7
+2,var string h = user_home()
+3,var
+3,string
+3,h
+5,=
+3,user_home
+5,(
+5,)
+0,125
+1,10
+2,if (str_len(h) > 0) {
+3,if
+5,(
+3,str_len
+5,(
+3,h
+5,)
+5,>
+6,0
+5,)
+5,{
+0,126
+1,6
+2,return h + `/` + DATA_DIR_NAME
+3,return
+3,h
+5,+
+7,/
+5,+
+3,DATA_DIR_NAME
+0,127
+1,1
+2,}
+5,}
+0,128
+1,4
+2,return dir_current()
+3,return
+3,dir_current
+5,(
+5,)
+0,129
+1,1
+2,}
+5,}
+0,135
 1,5
 2,function resolve_root() :
 3,function
@@ -191,11 +781,11 @@ V,1
 5,(
 5,)
 5,:
-0,54
+0,136
 1,1
 2,{
 5,{
-0,55
+0,137
 1,8
 2,var string env = env_get(`CLIPZ_HOME`)
 3,var
@@ -206,7 +796,7 @@ V,1
 5,(
 7,CLIPZ_HOME
 5,)
-0,56
+0,138
 1,10
 2,if (str_len(env) > 0) {
 3,if
@@ -219,16 +809,16 @@ V,1
 6,0
 5,)
 5,{
-0,57
+0,139
 1,2
 2,return env
 3,return
 3,env
-0,58
+0,140
 1,1
 2,}
 5,}
-0,59
+0,141
 1,9
 2,if (arg_count() > 0) {
 3,if
@@ -240,7 +830,7 @@ V,1
 6,0
 5,)
 5,{
-0,60
+0,142
 1,12
 2,var any a0 = list_get(args(), 0)
 3,var
@@ -255,7 +845,7 @@ V,1
 5,,
 6,0
 5,)
-0,61
+0,143
 1,10
 2,if (type_of(a0) == `string`) {
 3,if
@@ -268,7 +858,7 @@ V,1
 7,string
 5,)
 5,{
-0,62
+0,144
 1,5
 2,var string s = a0
 3,var
@@ -276,7 +866,7 @@ V,1
 3,s
 5,=
 3,a0
-0,63
+0,145
 1,17
 2,if (str_len(s) > 0 && dir_exists(s) == 1) {
 3,if
@@ -296,35 +886,35 @@ V,1
 6,1
 5,)
 5,{
-0,64
+0,146
 1,2
 2,return s
 3,return
 3,s
-0,65
+0,147
 1,1
 2,}
 5,}
-0,66
+0,148
 1,1
 2,}
 5,}
-0,67
+0,149
 1,1
 2,}
 5,}
-0,68
+0,150
 1,4
-2,return dir_current()
+2,return default_root()
 3,return
-3,dir_current
+3,default_root
 5,(
 5,)
-0,69
+0,151
 1,1
 2,}
 5,}
-0,72
+0,154
 1,5
 2,function root() :
 3,function
@@ -332,11 +922,11 @@ V,1
 5,(
 5,)
 5,:
-0,73
+0,155
 1,1
 2,{
 5,{
-0,74
+0,156
 1,10
 2,if (str_len(_root) > 0) {
 3,if
@@ -349,27 +939,27 @@ V,1
 6,0
 5,)
 5,{
-0,75
+0,157
 1,2
 2,return _root
 3,return
 3,_root
-0,76
+0,158
 1,1
 2,}
 5,}
-0,77
+0,159
 1,4
 2,return resolve_root()
 3,return
 3,resolve_root
 5,(
 5,)
-0,78
+0,160
 1,1
 2,}
 5,}
-0,81
+0,163
 1,5
 2,function config_path() :
 3,function
@@ -377,11 +967,11 @@ V,1
 5,(
 5,)
 5,:
-0,82
+0,164
 1,1
 2,{
 5,{
-0,83
+0,165
 1,6
 2,return root() + `/clipz.cfg`
 3,return
@@ -390,11 +980,11 @@ V,1
 5,)
 5,+
 7,/clipz.cfg
-0,84
+0,166
 1,1
 2,}
 5,}
-0,91
+0,173
 1,8
 2,function _coerce(key, raw) :
 3,function
@@ -405,11 +995,11 @@ V,1
 3,raw
 5,)
 5,:
-0,92
+0,174
 1,1
 2,{
 5,{
-0,93
+0,175
 1,10
 2,var any d = dict_get(DEFAULTS, key)
 3,var
@@ -422,7 +1012,7 @@ V,1
 5,,
 3,key
 5,)
-0,94
+0,176
 1,8
 2,var string t = type_of(d)
 3,var
@@ -433,7 +1023,7 @@ V,1
 5,(
 3,d
 5,)
-0,95
+0,177
 1,8
 2,var string v = str_trim(raw)
 3,var
@@ -444,7 +1034,7 @@ V,1
 5,(
 3,raw
 5,)
-0,96
+0,178
 1,7
 2,if (t == `int`) {
 3,if
@@ -454,7 +1044,7 @@ V,1
 7,int
 5,)
 5,{
-0,97
+0,179
 1,5
 2,return str_to_int(v)
 3,return
@@ -462,11 +1052,11 @@ V,1
 5,(
 3,v
 5,)
-0,98
+0,180
 1,1
 2,}
 5,}
-0,99
+0,181
 1,7
 2,if (t == `bool`) {
 3,if
@@ -476,7 +1066,7 @@ V,1
 7,bool
 5,)
 5,{
-0,100
+0,182
 1,8
 2,var string lv = str_lower(v)
 3,var
@@ -487,7 +1077,7 @@ V,1
 5,(
 3,v
 5,)
-0,101
+0,183
 1,19
 2,if (lv == `true` || lv == `1` || lv == `yes` || lv == `on`) {
 3,if
@@ -509,34 +1099,34 @@ V,1
 7,on
 5,)
 5,{
-0,102
+0,184
 1,2
 2,return true
 3,return
 3,true
-0,103
+0,185
 1,1
 2,}
 5,}
-0,104
+0,186
 1,2
 2,return false
 3,return
 3,false
-0,105
+0,187
 1,1
 2,}
 5,}
-0,106
+0,188
 1,2
 2,return v
 3,return
 3,v
-0,107
+0,189
 1,1
 2,}
 5,}
-0,110
+0,192
 1,6
 2,function _apply_line(line) :
 3,function
@@ -545,11 +1135,11 @@ V,1
 3,line
 5,)
 5,:
-0,111
+0,193
 1,1
 2,{
 5,{
-0,112
+0,194
 1,8
 2,var string s = str_trim(line)
 3,var
@@ -560,7 +1150,7 @@ V,1
 5,(
 3,line
 5,)
-0,113
+0,195
 1,10
 2,if (str_len(s) == 0) {
 3,if
@@ -573,16 +1163,16 @@ V,1
 6,0
 5,)
 5,{
-0,114
+0,196
 1,2
 2,return 0
 3,return
 6,0
-0,115
+0,197
 1,1
 2,}
 5,}
-0,116
+0,198
 1,21
 2,if (str_starts_with(s, `#`) == 1 || str_starts_with(s, `;`) == 1) {
 3,if
@@ -606,16 +1196,16 @@ V,1
 6,1
 5,)
 5,{
-0,117
+0,199
 1,2
 2,return 0
 3,return
 6,0
-0,118
+0,200
 1,1
 2,}
 5,}
-0,119
+0,201
 1,10
 2,var int eq = str_find(s, `=`)
 3,var
@@ -628,7 +1218,7 @@ V,1
 5,,
 7,=
 5,)
-0,120
+0,202
 1,7
 2,if (eq <= 0) {
 3,if
@@ -638,16 +1228,16 @@ V,1
 6,0
 5,)
 5,{
-0,121
+0,203
 1,2
 2,return 0
 3,return
 6,0
-0,122
+0,204
 1,1
 2,}
 5,}
-0,123
+0,205
 1,15
 2,var string k = str_trim(str_sub(s, 0, eq))
 3,var
@@ -665,7 +1255,7 @@ V,1
 3,eq
 5,)
 5,)
-0,124
+0,206
 1,20
 2,var string v = str_trim(str_sub(s, eq + 1, str_len(s)))
 3,var
@@ -688,7 +1278,7 @@ V,1
 5,)
 5,)
 5,)
-0,125
+0,207
 1,10
 2,if (str_len(k) == 0) {
 3,if
@@ -701,16 +1291,16 @@ V,1
 6,0
 5,)
 5,{
-0,126
+0,208
 1,2
 2,return 0
 3,return
 6,0
-0,127
+0,209
 1,1
 2,}
 5,}
-0,128
+0,210
 1,12
 2,if (dict_has(DEFAULTS, k) == false) {
 3,if
@@ -725,16 +1315,16 @@ V,1
 3,false
 5,)
 5,{
-0,129
+0,211
 1,2
 2,return 0                       // 未知键忽略，避免污染配置
 3,return
 6,0
-0,130
+0,212
 1,1
 2,}
 5,}
-0,131
+0,213
 1,13
 2,dict_set(VALUES, k, _coerce(k, v))
 3,dict_set
@@ -750,16 +1340,16 @@ V,1
 3,v
 5,)
 5,)
-0,132
+0,214
 1,2
 2,return 1
 3,return
 6,1
-0,133
+0,215
 1,1
 2,}
 5,}
-0,136
+0,218
 1,6
 2,function parse_text(text) :
 3,function
@@ -768,11 +1358,11 @@ V,1
 3,text
 5,)
 5,:
-0,137
+0,219
 1,1
 2,{
 5,{
-0,138
+0,220
 1,10
 2,var list lines = str_split(text, `\n`)
 3,var
@@ -785,7 +1375,7 @@ V,1
 5,,
 7,\n
 5,)
-0,139
+0,221
 1,5
 2,var int i = 0
 3,var
@@ -793,7 +1383,7 @@ V,1
 3,i
 5,=
 6,0
-0,140
+0,222
 1,5
 2,var int n = 0
 3,var
@@ -801,7 +1391,7 @@ V,1
 3,n
 5,=
 6,0
-0,141
+0,223
 1,10
 2,while (i < list_size(lines)) {
 3,while
@@ -814,7 +1404,7 @@ V,1
 5,)
 5,)
 5,{
-0,142
+0,224
 1,13
 2,n = n + _apply_line(list_get(lines, i))
 3,n
@@ -830,7 +1420,7 @@ V,1
 3,i
 5,)
 5,)
-0,143
+0,225
 1,5
 2,i = i + 1
 3,i
@@ -838,20 +1428,20 @@ V,1
 3,i
 5,+
 6,1
-0,144
+0,226
 1,1
 2,}
 5,}
-0,145
+0,227
 1,2
 2,return n
 3,return
 3,n
-0,146
+0,228
 1,1
 2,}
 5,}
-0,155
+0,237
 1,6
 2,function load(root) :
 3,function
@@ -860,11 +1450,11 @@ V,1
 3,root
 5,)
 5,:
-0,156
+0,238
 1,1
 2,{
 5,{
-0,157
+0,239
 1,5
 2,var string base = ``
 3,var
@@ -872,7 +1462,7 @@ V,1
 3,base
 5,=
 7,
-0,158
+0,240
 1,10
 2,if (type_of(root) == `string`) {
 3,if
@@ -885,17 +1475,17 @@ V,1
 7,string
 5,)
 5,{
-0,159
+0,241
 1,3
 2,base = root
 3,base
 5,=
 3,root
-0,160
+0,242
 1,1
 2,}
 5,}
-0,161
+0,243
 1,10
 2,if (str_len(base) == 0) {
 3,if
@@ -908,7 +1498,7 @@ V,1
 6,0
 5,)
 5,{
-0,162
+0,244
 1,5
 2,base = resolve_root()
 3,base
@@ -916,17 +1506,17 @@ V,1
 3,resolve_root
 5,(
 5,)
-0,163
+0,245
 1,1
 2,}
 5,}
-0,164
+0,246
 1,3
 2,_root = base
 3,_root
 5,=
 3,base
-0,166
+0,248
 1,7
 2,var string cfgpath = base + `/clipz.cfg`
 3,var
@@ -936,7 +1526,7 @@ V,1
 3,base
 5,+
 7,/clipz.cfg
-0,167
+0,249
 1,10
 2,if (file_exists(cfgpath) == 1) {
 3,if
@@ -949,7 +1539,7 @@ V,1
 6,1
 5,)
 5,{
-0,168
+0,250
 1,7
 2,parse_text(file_read(cfgpath))
 3,parse_text
@@ -959,11 +1549,11 @@ V,1
 3,cfgpath
 5,)
 5,)
-0,169
+0,251
 1,1
 2,}
 5,}
-0,172
+0,254
 1,5
 2,var bool need_home = true
 3,var
@@ -971,7 +1561,7 @@ V,1
 3,need_home
 5,=
 3,true
-0,173
+0,255
 1,12
 2,if (dict_has(VALUES, `home`) == true) {
 3,if
@@ -986,7 +1576,7 @@ V,1
 3,true
 5,)
 5,{
-0,174
+0,256
 1,10
 2,var any hv = dict_get(VALUES, `home`)
 3,var
@@ -999,7 +1589,7 @@ V,1
 5,,
 7,home
 5,)
-0,175
+0,257
 1,17
 2,if (type_of(hv) == `string` && str_len(hv) > 0) {
 3,if
@@ -1019,21 +1609,21 @@ V,1
 6,0
 5,)
 5,{
-0,176
+0,258
 1,3
 2,need_home = false
 3,need_home
 5,=
 3,false
-0,177
+0,259
 1,1
 2,}
 5,}
-0,178
+0,260
 1,1
 2,}
 5,}
-0,179
+0,261
 1,5
 2,if (need_home) {
 3,if
@@ -1041,7 +1631,7 @@ V,1
 3,need_home
 5,)
 5,{
-0,180
+0,262
 1,8
 2,dict_set(VALUES, `home`, base)
 3,dict_set
@@ -1052,20 +1642,20 @@ V,1
 5,,
 3,base
 5,)
-0,181
+0,263
 1,1
 2,}
 5,}
-0,182
+0,264
 1,2
 2,return 1
 3,return
 6,1
-0,183
+0,265
 1,1
 2,}
 5,}
-0,186
+0,268
 1,5
 2,function reset() :
 3,function
@@ -1073,11 +1663,11 @@ V,1
 5,(
 5,)
 5,:
-0,187
+0,269
 1,1
 2,{
 5,{
-0,188
+0,270
 1,5
 2,VALUES = dict_new()
 3,VALUES
@@ -1085,22 +1675,22 @@ V,1
 3,dict_new
 5,(
 5,)
-0,189
+0,271
 1,3
 2,_root  = ``
 3,_root
 5,=
 7,
-0,190
+0,272
 1,2
 2,return 1
 3,return
 6,1
-0,191
+0,273
 1,1
 2,}
 5,}
-0,198
+0,280
 1,6
 2,function get(key) :
 3,function
@@ -1109,11 +1699,11 @@ V,1
 3,key
 5,)
 5,:
-0,199
+0,281
 1,1
 2,{
 5,{
-0,200
+0,282
 1,12
 2,if (dict_has(VALUES, key) == true) {
 3,if
@@ -1128,7 +1718,7 @@ V,1
 3,true
 5,)
 5,{
-0,201
+0,283
 1,7
 2,return dict_get(VALUES, key)
 3,return
@@ -1138,11 +1728,11 @@ V,1
 5,,
 3,key
 5,)
-0,202
+0,284
 1,1
 2,}
 5,}
-0,203
+0,285
 1,7
 2,return dict_get(DEFAULTS, key)
 3,return
@@ -1152,11 +1742,11 @@ V,1
 5,,
 3,key
 5,)
-0,204
+0,286
 1,1
 2,}
 5,}
-0,207
+0,289
 1,6
 2,function default_of(key) :
 3,function
@@ -1165,11 +1755,11 @@ V,1
 3,key
 5,)
 5,:
-0,208
+0,290
 1,1
 2,{
 5,{
-0,209
+0,291
 1,7
 2,return dict_get(DEFAULTS, key)
 3,return
@@ -1179,11 +1769,11 @@ V,1
 5,,
 3,key
 5,)
-0,210
+0,292
 1,1
 2,}
 5,}
-0,213
+0,295
 1,6
 2,function is_overridden(key) :
 3,function
@@ -1192,11 +1782,11 @@ V,1
 3,key
 5,)
 5,:
-0,214
+0,296
 1,1
 2,{
 5,{
-0,215
+0,297
 1,7
 2,return dict_has(VALUES, key)
 3,return
@@ -1206,7 +1796,7 @@ V,1
 5,,
 3,key
 5,)
-0,216
+0,298
 1,1
 2,}
 5,}

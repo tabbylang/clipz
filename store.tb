@@ -19,7 +19,7 @@ plugin_load(`sqlite`)
 
 var int    _db        = 0        // sqlite 连接句柄（0 = 未打开）
 var int    _mtx       = 0        // 写序列化锁（0 = 未创建）
-var string _root      = ``       // 解析出的程序根目录
+var string _root      = ``       // 解析出的数据根目录（默认 <用户目录>/.clipz）
 var int    _max_items = 2000     // 历史条数上限
 var int    _max_bytes = 262144   // 单条内容字节上限（默认 256 KB）
 var bool   _move_top  = false    // 命中历史旧条时是否上移置顶
@@ -214,7 +214,8 @@ function _enforce_capacity() :
 // ---------------------------------------------------------------------------
 
 // 解析路径、建目录、打开 DB、建表。
-// root 为空时回退到 config 的 home，再回退到当前工作目录。
+// root 为空时回退到 config 的 home（config.load 已解析为 <用户目录>/.clipz），
+// 再回退到 config.default_root()。
 // 成功返回 1，失败返回 0。
 function init(root) :
 {
@@ -230,13 +231,15 @@ function init(root) :
         base = config.get(`home`)
     }
     if (str_len(base) == 0) {
-        base = dir_current()
+        base = config.default_root()
     }
     _root = base
 
+    // 逐级建目录：默认根在用户目录下（~/.clipz），首次运行时连根目录都还不存在，
+    // 而 dir_create 只建一级，故用 config.ensure_dir。
     var string datadir = base + `/data`
-    dir_create(datadir)
-    dir_create(base + `/data/blobs`)
+    config.ensure_dir(datadir)
+    config.ensure_dir(base + `/data/blobs`)
 
     var string dbpath = datadir + `/clipz.db`
     _db = sqlite_open(dbpath)

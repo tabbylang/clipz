@@ -2,7 +2,9 @@
 // 见 docs/设计文档.md §5.1、§12
 //
 // M6：默认值 + 从 <ROOT>/clipz.cfg（简单 key=value 文本）覆盖。
-//     · ROOT 解析优先级（§5.1）：环境变量 CLIPZ_HOME → 命令行首参（若是目录）→ dir_current()。
+//     · ROOT 解析优先级（§5.1）：环境变量 CLIPZ_HOME → 命令行首参（若是目录）→ 用户目录下的
+//       .clipz（Windows %USERPROFILE%\.clipz，POSIX $HOME/.clipz）→ dir_current()。
+//       历史记录属于用户而不属于某份程序拷贝，故默认落在用户目录，不随程序所在目录漂移。
 //     · load(root) 读取 <ROOT>/clipz.cfg，逐行解析 key=value，按 DEFAULTS 里同名键的
 //       类型做转换（int / bool / string），未知键忽略、注释（# 或 ;）与空行跳过。
 //     · cfg 未显式给出 home 时，把解析出的 ROOT 落到 home，使 store.init(``) 用到同一根目录。
@@ -18,6 +20,9 @@ var dict VALUES = dict_new()
 
 // resolve_root() 的结果缓存（诊断/测试用）。
 var string _root = ``
+
+// 数据根目录名（位于用户目录下）
+const string DATA_DIR_NAME = `.clipz`
 
 function init_defaults() :
 {
@@ -46,10 +51,87 @@ init_defaults()
 // ROOT 解析（§5.1）
 // ---------------------------------------------------------------------------
 
-// 按优先级解析程序根目录：
+// 用户目录（HOME 目录）。Windows 取 USERPROFILE，POSIX 取 HOME；
+// 两者互相兜底，都拿不到时返回空串（由调用方决定退路）。
+function user_home() :
+{
+    var string h = ``
+    if (get_os() == `windows`) {
+        h = env_get(`USERPROFILE`)
+        if (str_len(h) == 0) {
+            var string drive = env_get(`HOMEDRIVE`)
+            var string path  = env_get(`HOMEPATH`)
+            if (str_len(drive) > 0 && str_len(path) > 0) {
+                h = drive + path
+            }
+        }
+        if (str_len(h) == 0) {
+            h = env_get(`HOME`)
+        }
+    } else {
+        h = env_get(`HOME`)
+        if (str_len(h) == 0) {
+            h = env_get(`USERPROFILE`)
+        }
+    }
+    h = str_replace_all(h, `\\`, `/`)
+    while (str_len(h) > 1 && str_ends_with(h, `/`) == 1) {
+        h = str_sub(h, 0, str_len(h) - 1)
+    }
+    return h
+}
+
+// 逐级创建目录（dir_create 只建一级，父目录不存在即失败）。已存在视为成功。
+function ensure_dir(path) :
+{
+    var string p = str_replace_all(path, `\\`, `/`)
+    if (str_len(p) == 0) {
+        return 0
+    }
+    if (dir_exists(p) == 1) {
+        return 1
+    }
+    var list parts = str_split(p, `/`)
+    var string cur = ``
+    var int i = 0
+    while (i < list_size(parts)) {
+        var string seg = list_get(parts, i)
+        if (str_len(seg) > 0) {
+            if (str_len(cur) == 0) {
+                cur = seg
+            } else {
+                cur = cur + `/` + seg
+            }
+            // 盘符根（`C:`）本身不是可创建的目录
+            if (str_ends_with(cur, `:`) == 0 && dir_exists(cur) == 0) {
+                if (dir_create(cur) == 0) {
+                    return 0
+                }
+            }
+        }
+        i = i + 1
+    }
+    if (dir_exists(p) == 1) {
+        return 1
+    }
+    return 0
+}
+
+// 默认数据根目录：<用户目录>/.clipz；取不到用户目录时退回当前工作目录。
+// 只解析路径，不建目录（建目录是 store.init 的事）。
+function default_root() :
+{
+    var string h = user_home()
+    if (str_len(h) > 0) {
+        return h + `/` + DATA_DIR_NAME
+    }
+    return dir_current()
+}
+
+// 按优先级解析数据根目录（配置与数据同根）：
 //   1. 环境变量 CLIPZ_HOME（非空）
 //   2. 命令行首参（args() 第 0 个，若是已存在目录）
-//   3. 默认 dir_current()
+//   3. 默认 <用户目录>/.clipz（见 default_root）
 function resolve_root() :
 {
     var string env = env_get(`CLIPZ_HOME`)
@@ -65,7 +147,7 @@ function resolve_root() :
             }
         }
     }
-    return dir_current()
+    return default_root()
 }
 
 // 解析出的根目录（load() 之后有效；未 load 时即时解析）

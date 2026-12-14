@@ -106,10 +106,10 @@ V,1
 5,{
 0,38
 1,4
-2,print(`clipz: 存储初始化失败（无法打开 data/clipz.db）`)
+2,print(`clipz: 存储初始化失败（无法打开 ${store.db_path()}）`)
 3,print
 5,(
-7,clipz: 存储初始化失败（无法打开 data/clipz.db）
+7,clipz: 存储初始化失败（无法打开 ${store.db_path()}）
 5,)
 0,39
 1,1

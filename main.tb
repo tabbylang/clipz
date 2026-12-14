@@ -20,7 +20,7 @@ use hotkey
 use tray
 use panel
 
-// 加载配置：解析 ROOT（CLIPZ_HOME → args[0] → 当前目录）并读取 <ROOT>/clipz.cfg 覆盖默认值（§5.1、§12）。
+// 加载配置：解析 ROOT（CLIPZ_HOME → args[0] → <用户目录>/.clipz）并读取 <ROOT>/clipz.cfg 覆盖默认值（§5.1、§12）。
 // 必须在 store.init 之前：store 从 config 读 home / max_items / max_content_kb / dedup_move_top。
 config.load(``)
 
@@ -33,9 +33,9 @@ if (_single == 0) {
     process_exit(0)
 }
 
-// 初始化存储（root 为空 → config.home（已由 load 解析）→ 当前工作目录，见 §5.1）
+// 初始化存储（root 为空 → config.home（已由 load 解析）→ <用户目录>/.clipz，见 §5.1）
 if (store.init(``) == 0) {
-    print(`clipz: 存储初始化失败（无法打开 data/clipz.db）`)
+    print(`clipz: 存储初始化失败（无法打开 ${store.db_path()}）`)
 }
 
 // 初始化 GUI 子系统：gui.post 要求 GUI 已初始化，而 GUI 只在「首次创建窗口」时才初始化。
