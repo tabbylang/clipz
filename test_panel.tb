@@ -8,6 +8,9 @@
 //      程序化搜索、删除选中、清空刷新。用 SDL offscreen 视频驱动无头运行，
 //      借助 panel 公开访问器（visible_count/visible_id/select_row/set_query）断言数据模型。
 //      模态「清空确认」对话框走独立事件循环，不在无头测试里触发；改测 store.clear()+refresh()。
+//      注入用例（offscreen 走自绘菜单路径，确定性强）：注入右键 → 弹「删除」菜单 →
+//      inject_key Down/Return 选中项 → 断言该行被删；注入左键单击行 → 直接回填 → 面板隐藏；
+//      退出确认弹窗经 gui.after 预排驱动（取消 → 标志不变；确认 → 置退出标志）。
 //
 // 若当前环境无法初始化 GUI 视频（缺少显示且 offscreen 不可用），B 段标注 SKIP，
 // 只跑 A 段。请在真实桌面或支持 offscreen 的环境重跑以完成完整验收。
@@ -47,6 +50,27 @@ function section(title) :
 {
     print(``)
     print(`== ${title} ==`)
+    return 0
+}
+
+// 退出确认弹窗的无头驱动：on_quit 直调会阻塞在模态弹窗的独立事件循环里等应答，
+// 预排 gui.after 在弹窗阻塞期间被派发，等价「使用者点了按钮」（本文件是入口模块，
+// 顶层函数以裸名注册可被 gui.after 解析）。
+function drive_quit_cancel(arg) :
+{
+    if (panel._quit_dlg != 0) {
+        var dict fake = dict_new()
+        dict_set(fake, `window`, panel._quit_dlg)
+        panel.quit_cancel(fake)                  // 等价点「取消」
+    }
+    return 0
+}
+
+function drive_quit_confirm(arg) :
+{
+    if (panel._quit_dlg != 0) {
+        gui.inject_key(panel._quit_dlg, `Return`)   // 弹窗内回车 = 确认（dialog_enter）
+    }
     return 0
 }
 
@@ -176,6 +200,59 @@ if (gui_ok) {
     panel.toggle_panel(0)
     gui.update(0)
     check(panel.is_visible(), `再次 toggle_panel 后重新显示`)
+
+    // -----------------------------------------------------------------------
+    // 注入驱动（offscreen 自绘路径确定性可测）：右键菜单删除 / 左键单击直接回填
+    // -----------------------------------------------------------------------
+
+    var int id_e = store.record(`echo 注入测试`, `WinE`, `pe.exe`, 5000)
+    var int id_f = store.record(`foxtrot 注入测试`, `WinF`, `pf.exe`, 6000)
+    panel.refresh()
+    check(panel.visible_count() == 3, `补数据后列表 3 行`)
+
+    // listbox 布局后的窗口坐标 → 行中心（recent 倒序：行0=id_f、行1=id_e、行2=id_d）
+    var int    lb  = panel.list_box
+    var real   rh  = to_real(gui.get(lb, `row_height`))
+    var real   lbx = to_real(gui.get(lb, `x`))
+    var real   lby = to_real(gui.get(lb, `y`))
+    check(rh > 0, `listbox 行高 > 0（实际 ${rh}）`)
+    var real midx  = lbx + to_real(gui.get(lb, `w`)) / 2   // 取列中部，避开滚动条带
+    var real row0y = lby + 1 + rh * 0.5
+    var real row1y = lby + 1 + rh * 1.5
+
+    section(`注入右键单击行 → 弹「删除」菜单 → Down/Return 选中项删除`)
+    gui.inject(panel.win, `click`, midx, row1y, ``, 3)     // 右键：按下 + 松开 → context 事件
+    gui.update(0)
+    check(panel.selected_id() == id_e, `右键命中行 → 该行被选中`)
+    gui.inject_key(panel.win, `Down`)                       // 高亮菜单项「删除」
+    gui.update(0)
+    gui.inject_key(panel.win, `Return`)                     // 选中 → menu 事件 → panel.on_delete
+    gui.update(0)
+    check(store.count() == 2, `菜单「删除」删除 id_e（总数 3→2）`)
+    check(store.get_content(id_e) == ``, `id_e 内容已消失`)
+    check(panel.visible_count() == 2, `删除后列表刷新为 2 行`)
+
+    section(`注入左键单击行 → 直接回填并隐藏面板（F9 鼠标路径）`)
+    // 剩余行倒序：行0=id_f。单击（按下+松开）即回填 → refill 成功路径以 hide_panel 结尾。
+    gui.inject(panel.win, `click`, midx, row0y)
+    gui.update(0)
+    check(panel.is_visible() == false, `左键单击行 → 回填后面板隐藏`)
+    check(store.count() == 2, `回填不删除记录（总数仍为 2）`)
+    check(store.get_content(id_f) != ``, `被回填行 id_f 仍在库中`)
+
+    section(`退出确认（取消 → 不退出；确认 → 置退出标志）`)
+    panel.build_and_show()
+    gui.update(0)
+    check(panel.is_visible(), `确认前面板可见`)
+    check(panel.quit_requested() == false, `确认前未请求退出`)
+    // 直调 on_quit 会阻塞在模态弹窗事件循环里等应答 → 预排 after 驱动弹窗（先取消后确认）
+    gui.after(300, `drive_quit_cancel`)
+    panel.on_quit(dict_new())
+    check(panel.quit_requested() == false, `弹窗取消 → 不退出，标志仍 false`)
+    check(panel.is_visible(), `取消后弹窗已关、面板仍开着`)
+    gui.after(300, `drive_quit_confirm`)
+    panel.on_quit(dict_new())
+    check(panel.quit_requested() == true, `弹窗确认（注入回车）→ 置退出标志`)
 
     panel.hide_panel()
 } else {
