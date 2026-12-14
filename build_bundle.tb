@@ -3,10 +3,11 @@
 // 用法（在项目根目录执行）：
 //   tabby run build_bundle.tb
 //
-// 产物：
-//   dist/clipz-windows-x64.exe   （Windows x64，本机运行时）
-//   dist/clipz-macos-arm64       （Apple Silicon，交叉打包；分发前须在 Mac 上
-//                                 codesign --force --sign - dist/clipz-macos-arm64）
+// 产物（windowless 无终端窗口模式，ClipZ 是 GUI 托盘程序）：
+//   dist/clipz-windows-x64.exe   （Windows x64：PE Subsystem 打成 GUI，双击无黑窗）
+//   dist/ClipZ.app               （Apple Silicon：.app bundle，单文件镜像在
+//                                 Contents/MacOS/ClipZ；分发前须在 Mac 上
+//                                 codesign --force --sign - dist/ClipZ.app）
 //
 // 运行时来源：优先用 TABBY_DIST（默认 $TABBY_BIN/../dist）里的预构建运行时，
 // 找不到时交给 bundle 库按内置站点下载。
@@ -133,11 +134,32 @@ function dist_root() :
     return ``
 }
 
+// 递归删除文件或目录（清理旧产物用；不存在时静默返回 0）。
+function rm_tree(p) :
+{
+    if (dir_exists(p) == 0)
+    {
+        if (file_exists(p) == 1) { file_delete(p) }
+        return 0
+    }
+    var string items = dir_list(p)
+    if (items != ``)
+    {
+        for each (n in str_split(items, `,`))
+        {
+            if (n == ``) { continue }
+            rm_tree(join(p, n))
+        }
+    }
+    dir_delete(p)
+    return 1
+}
+
 // ---------------------------------------------------------------------------
 // 打包一个目标
 // ---------------------------------------------------------------------------
 
-function build_one(prog, target, out, deps, plugins, backend_file, backend_arc, rdir) :
+function build_one(prog, target, out, deps, plugins, backend_file, backend_arc, rdir, appver) :
 {
     var dict opts = dict_new()
     dict_set(opts, `program`, prog)
@@ -146,6 +168,14 @@ function build_one(prog, target, out, deps, plugins, backend_file, backend_arc, 
     dict_set(opts, `deps`, deps)
     dict_set(opts, `plugins`, plugins)
     if (rdir != ``) { dict_set(opts, `runtime_dir`, rdir) }
+
+    // 无终端窗口模式：ClipZ 是 GUI 托盘程序，双击不应弹控制台/终端。
+    // windows 目标把 PE Subsystem 改成 GUI；macos 目标把单文件镜像包进 .app
+    // （此时 out 即 .app 目录路径，bundle_file 是里层镜像）。
+    dict_set(opts, `windowless`, true)
+    dict_set(opts, `app_name`, `ClipZ`)
+    dict_set(opts, `bundle_id`, `com.tabby.clipz`)
+    dict_set(opts, `app_version`, appver)
 
     // 平台后端插件不在运行时 plugins/ 里，直接从项目 plugins/ 打进载荷。
     if (backend_file != ``)
@@ -157,13 +187,21 @@ function build_one(prog, target, out, deps, plugins, backend_file, backend_arc, 
     }
 
     var dict r = bundle_build(opts)
-    var dict info = bundle_inspect(out)
+    // 校验的对象是单文件镜像（macos .app 时与 out 不同）。
+    var string bf = dict_get(r, `bundle_file`)
+    var dict info = bundle_inspect(bf)
     print(`  out      = ` + dict_get(r, `out`))
+    if (bf != dict_get(r, `out`)) { print(`  image    = ` + bf) }
     print(`  target   = ` + dict_get(r, `target`) + ` (sniff: ` + dict_get(info, `target`) + `)`)
     print(`  runtime  = ` + dict_get(r, `runtime_source`))
     print(`  payload  = ` + to_string(dict_get(r, `payload_size`)) + ` bytes`)
     print(`  total    = ` + to_string(dict_get(r, `total_size`)) + ` bytes`)
     print(`  sha256   = ` + dict_get(r, `sha256`))
+    print(`  windowless = ` + to_string(dict_get(r, `windowless`)))
+    if (dict_has(r, `subsystem_patched`))
+    {
+        print(`  pe-gui   = ` + to_string(dict_get(r, `subsystem_patched`)))
+    }
     if (dict_get(r, `resign`) != ``) { print(`  resign   = ` + dict_get(r, `resign`)) }
     return r
 }
@@ -189,6 +227,10 @@ if (file_exists(prog) == 0) { throw `mk did not produce ` + prog }
 
 dir_create(`dist`)
 
+// 清理旧产物：旧格式的 mac 单文件与可能残留的 .app 目录。
+rm_tree(`dist/clipz-macos-arm64`)
+rm_tree(`dist/ClipZ.app`)
+
 var string distd = dist_root()
 var string win_rdir = ``
 var string mac_rdir = ``
@@ -212,9 +254,9 @@ list_push(mac_plugins, `sqlite`)
 list_push(mac_plugins, `json`)
 
 print(`[bundle] windows-x64`)
-build_one(prog, `windows-x64`, `dist/clipz-windows-x64.exe`, deps, win_plugins, `plugins/winclip.dll`, `plugins/winclip.dll`, win_rdir)
+build_one(prog, `windows-x64`, `dist/clipz-windows-x64.exe`, deps, win_plugins, `plugins/winclip.dll`, `plugins/winclip.dll`, win_rdir, ver)
 
 print(`[bundle] macos-arm64`)
-build_one(prog, `macos-arm64`, `dist/clipz-macos-arm64`, deps, mac_plugins, `plugins/macclip.dylib`, `plugins/macclip.dylib`, mac_rdir)
+build_one(prog, `macos-arm64`, `dist/ClipZ.app`, deps, mac_plugins, `plugins/macclip.dylib`, `plugins/macclip.dylib`, mac_rdir, ver)
 
 print(`[bundle] done`)
