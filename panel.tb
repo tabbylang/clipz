@@ -2,6 +2,8 @@
 // 见 docs/设计文档.md §7
 //
 // M4：搜索框 + 范围单选（内容/窗口/全部）+ listbox + 右键删除/清空 + 状态条 + 退出。
+//     · 搜索支持内容/窗口子串，以及 time:YYYY-MM-DD、time:YYYY-MM-DD..YYYY-MM-DD、
+//       time:today、time:yesterday、after:YYYY-MM-DD、before:YYYY-MM-DD 时间条件。
 //     · 搜索防抖 ~150ms（§7.2）：change 时重置定时器，到期执行一次查询。
 //     · 「隐藏面板」采用 §7.2 推荐做法：gui.destroy 窗口 + 下次热键命中时重建，
 //       无残留状态；面板构建封装为 build()/build_and_show()。
@@ -185,7 +187,7 @@ function build() :
     var int top = gui.frame(win)
     gui.pack(top, side: `top`, fill: `x`, padx: 8, pady: 6)
 
-    search_entry = gui.entry(top, placeholder: `搜索内容或窗口…`,
+    search_entry = gui.entry(top, placeholder: `搜索内容、窗口或时间（如 time:2026-12-22）…`,
                              on_change: `panel.on_search_change`,
                              command: `panel.on_search_submit`)
     gui.pack(search_entry, side: `top`, fill: `x`)

@@ -79,7 +79,7 @@ check(config.get(`hotkey`) == `ctrl+shift+c`, `默认主热键 ctrl+shift+c`)
 check(config.get(`hotkey_fallback`) == `ctrl+alt+v`, `默认回退热键 ctrl+alt+v`)
 check(config.get(`poll_ms`) == 300, `默认 poll_ms=300`)
 check(config.get(`max_items`) == 2000, `默认 max_items=2000`)
-check(config.get(`dedup_move_top`) == false, `默认 dedup_move_top=false`)
+check(config.get(`dedup_move_top`) == true, `默认 dedup_move_top=true（重复自动上移）`)
 
 section(`config.parse_text 覆盖 + 类型转换 + 忽略`)
 config.reset()
@@ -202,6 +202,7 @@ while (i <= 10) {
 }
 check(store.count() == 5, `超限后记录数被裁到 5`)
 var list crows = store.recent(50)
+check(list_size(crows) == 5, `recent 返回最新 5 条`)
 check(has_content(crows, `cap-item-10`), `最新的 cap-item-10 保留`)
 check(has_content(crows, `cap-item-6`), `边界内 cap-item-6 保留`)
 check(has_content(crows, `cap-item-5`) == false, `最旧的 cap-item-5 被淘汰`)

@@ -57,15 +57,15 @@ check(store.count() == 0, `清空后 count() == 0`)
 // 注入记录
 // ---------------------------------------------------------------------------
 
-section(`注入记录 + 连续去重`)
+section(`注入记录 + 自动去重`)
 var int a = store.record(`alpha`, `WinA`, `pa.exe`, 1000)
 var int b = store.record(`beta 你好世界`, `WinB`, `pb.exe`, 2000)
-var int c = store.record(`beta 你好世界`, `WinB2`, `pb2.exe`, 3000)   // 连续重复 → 复用 b
-var int d = store.record(`alpha`, `WinC`, `pc.exe`, 4000)             // 与 a 同内容但不连续 → 新条
+var int c = store.record(`beta 你好世界`, `WinB2`, `pb2.exe`, 3000)   // 重复 → 复用 b 并更新为最后时间
+var int d = store.record(`alpha`, `WinC`, `pc.exe`, 4000)             // 非连续重复 → 仍复用 a 并移到顶部
 
 check(a > 0 && b > 0 && d > 0, `record 返回有效 id`)
-check(c == b, `连续去重：重复内容复用最近一条 id`)
-check(store.count() == 3, `去重后总数 == 3（a,b,d）`)
+check(c == b && d == a, `重复内容复用原 id`)
+check(store.count() == 2, `去重后总数 == 2（a,b）`)
 
 // ---------------------------------------------------------------------------
 // recent：按时间倒序
@@ -73,10 +73,9 @@ check(store.count() == 3, `去重后总数 == 3（a,b,d）`)
 
 section(`recent 排序`)
 var list rec = store.recent(10)
-check(list_size(rec) == 3, `recent 返回 3 条`)
-check(cell(rec, 0, `id`) == d, `recent[0] 是最新（d, ts=4000）`)
-check(cell(rec, 1, `id`) == b, `recent[1] 是 b（去重后 ts 更新为 3000）`)
-check(cell(rec, 2, `id`) == a, `recent[2] 是最旧（a, ts=1000）`)
+check(list_size(rec) == 2, `recent 返回 2 条`)
+check(cell(rec, 0, `id`) == d, `recent[0] 是最新（d=a，ts=4000）`)
+check(cell(rec, 1, `id`) == b, `recent[1] 是 b（ts=3000）`)
 
 // ---------------------------------------------------------------------------
 // search：内容 / 窗口 / 全部
@@ -84,24 +83,32 @@ check(cell(rec, 2, `id`) == a, `recent[2] 是最旧（a, ts=1000）`)
 
 section(`search`)
 var list s_content = store.search(`alpha`, `content`, 50)
-check(list_size(s_content) == 2, `内容搜索 'alpha' 命中 2 条`)
+check(list_size(s_content) == 1, `内容搜索 'alpha' 命中 1 条`)
 
 var list s_cn = store.search(`你好`, `content`, 50)
 check(list_size(s_cn) == 1, `内容搜索中文 '你好' 命中 1 条`)
 check(cell(s_cn, 0, `id`) == b, `中文命中的是 b`)
 
-var list s_win = store.search(`WinA`, `window`, 50)
-check(list_size(s_win) == 1, `窗口搜索 'WinA' 命中 1 条`)
-check(cell(s_win, 0, `id`) == a, `窗口命中的是 a`)
+var list s_win = store.search(`WinC`, `window`, 50)
+check(list_size(s_win) == 1, `窗口搜索 'WinC' 命中 1 条（重复记录更新来源）`)
+check(cell(s_win, 0, `id`) == a, `窗口命中的是去重后的 a`)
 
 var list s_all = store.search(`alpha`, `all`, 50)
-check(list_size(s_all) == 2, `全部搜索 'alpha' 命中 2 条`)
+check(list_size(s_all) == 1, `全部搜索 'alpha' 命中 1 条`)
 
 var list s_none = store.search(`不存在的关键字zzz`, `all`, 50)
 check(list_size(s_none) == 0, `无匹配返回空列表`)
 
 var list s_empty = store.search(``, `all`, 10)
-check(list_size(s_empty) == 3, `空查询退化为 recent（3 条）`)
+check(list_size(s_empty) == 2, `空查询退化为 recent（2 条）`)
+
+section(`时间搜索`)
+var list s_day = store.search(`time:1970-01-01`, `all`, 50)
+check(list_size(s_day) == 2, `time:1970-01-01 命中当天 2 条`)
+var list s_range = store.search(`time:1970-01-01..1970-01-01`, `all`, 50)
+check(list_size(s_range) == 2, `日期闭区间命中当天 2 条`)
+var list s_after = store.search(`after:1970-01-01`, `all`, 50)
+check(list_size(s_after) == 2, `after 日期命中 2 条`)
 
 // ---------------------------------------------------------------------------
 // get_content
@@ -119,7 +126,7 @@ check(store.get_content(999999) == ``, `不存在的 id 返回空串`)
 section(`delete`)
 var int dn = store.delete(a)
 check(dn == 1, `delete 返回受影响行数 1`)
-check(store.count() == 2, `删除后总数 == 2`)
+check(store.count() == 1, `删除后总数 == 1`)
 check(store.get_content(a) == ``, `被删记录 get_content 返回空`)
 
 // ---------------------------------------------------------------------------

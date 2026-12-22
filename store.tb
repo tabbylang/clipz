@@ -22,7 +22,6 @@ var int    _mtx       = 0        // 写序列化锁（0 = 未创建）
 var string _root      = ``       // 解析出的数据根目录（默认 <用户目录>/.clipz）
 var int    _max_items = 2000     // 历史条数上限
 var int    _max_bytes = 262144   // 单条内容字节上限（默认 256 KB）
-var bool   _move_top  = false    // 命中历史旧条时是否上移置顶
 
 // ---------------------------------------------------------------------------
 // 内部工具
@@ -223,7 +222,6 @@ function init(root) :
     _max_items = config.get(`max_items`)
     var int kb = config.get(`max_content_kb`)
     _max_bytes = kb * 1024
-    _move_top  = config.get(`dedup_move_top`)
 
     // 解析根目录
     var string base = root
@@ -307,34 +305,23 @@ function record(content, title, proc, ts, kind: `text`, blob: ``, key: null) :
 
     mutex_lock(_mtx)
 
-    // 连续去重：与最近一条内容相同 → 只更新其时间戳置顶，不新增
-    var any top = sqlite_query(_db, `SELECT id, hash FROM clips ORDER BY created DESC, id DESC LIMIT 1`)
-    if (type_of(top) != `notfound` && list_size(top) > 0) {
-        var dict trow = list_get(top, 0)
-        if (dict_get(trow, `hash`) == h) {
-            var int rid = dict_get(trow, `id`)
-            var list up = list_new()
-            list_push(up, ts)
-            list_push(up, rid)
-            sqlite_exec(_db, `UPDATE clips SET created=? WHERE id=?`, up)
-            mutex_unlock(_mtx)
-            return rid
-        }
-    }
-
-    // 可选：命中更早的历史旧条时上移置顶（默认关闭）
-    if (_move_top) {
-        var any dup = sqlite_query(_db, `SELECT id FROM clips WHERE hash=? ORDER BY created DESC, id DESC LIMIT 1`, _mkparams1(h))
-        if (type_of(dup) != `notfound` && list_size(dup) > 0) {
-            var dict drow = list_get(dup, 0)
-            var int did = dict_get(drow, `id`)
-            var list up2 = list_new()
-            list_push(up2, ts)
-            list_push(up2, did)
-            sqlite_exec(_db, `UPDATE clips SET created=? WHERE id=?`, up2)
-            mutex_unlock(_mtx)
-            return did
-        }
+    // 自动去重：内容已存在时只保留一条记录，并更新时间为最后一次复制时间。
+    // 因此重复内容会直接移动到列表顶部，而不会产生重复历史项。
+    var any dup = sqlite_query(_db, `SELECT id FROM clips WHERE hash=? ORDER BY created DESC, id DESC LIMIT 1`, _mkparams1(h))
+    if (type_of(dup) != `notfound` && list_size(dup) > 0) {
+        var dict drow = list_get(dup, 0)
+        var int did = dict_get(drow, `id`)
+        var list up = list_new()
+        list_push(up, body)
+        list_push(up, ts)
+        list_push(up, title)
+        list_push(up, proc)
+        list_push(up, k)
+        list_push(up, bp)
+        list_push(up, did)
+        sqlite_exec(_db, `UPDATE clips SET content=?, created=?, win_title=?, win_proc=?, kind=?, blob_path=? WHERE id=?`, up)
+        mutex_unlock(_mtx)
+        return did
     }
 
     // 新增
@@ -371,6 +358,148 @@ function _mkparams1(v) :
 // 查询
 // ---------------------------------------------------------------------------
 
+// 构造参数列表（时间查询的 created 范围 + 可选文本条件）。
+function _mkparams6(a, b, c, d, e, f) :
+{
+    var list p = list_new()
+    list_push(p, a)
+    list_push(p, b)
+    list_push(p, c)
+    list_push(p, d)
+    list_push(p, e)
+    list_push(p, f)
+    return p
+}
+
+// 把本地日历日期转换为该日当地零点对应的 UTC 毫秒时间戳。
+// 返回 dict {ok, epoch}；日期输入固定为 YYYY-MM-DD。
+function _date_epoch(s) :
+{
+    var dict out = dict_new()
+    dict_set(out, `ok`, false)
+    dict_set(out, `epoch`, 0)
+    if (str_len(s) != 10 || str_char_at(s, 4) != `-` || str_char_at(s, 7) != `-`) {
+        return out
+    }
+    var int y = str_to_int(str_sub(s, 0, 4))
+    var int m = str_to_int(str_sub(s, 5, 2))
+    var int d = str_to_int(str_sub(s, 8, 2))
+    if (y < 1 || m < 1 || m > 12 || d < 1) {
+        return out
+    }
+    var int dim = 31
+    if (m == 4 || m == 6 || m == 9 || m == 11) {
+        dim = 30
+    }
+    if (m == 2) {
+        dim = 28
+        if (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) {
+            dim = 29
+        }
+    }
+    if (d > dim) {
+        return out
+    }
+    // Howard Hinnant 的 civil-date 算法，结果为相对 1970-01-01 的天数。
+    var int yy = y
+    if (m <= 2) { yy = yy - 1 }
+    var int era = yy / 400
+    var int yoe = yy - era * 400
+    var int mp = m
+    if (m > 2) { mp = m - 3 } else { mp = m + 9 }
+    var int doy = (153 * mp + 2) / 5 + d - 1
+    var int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    var int days = era * 146097 + doe - 719468
+    var int utc_sec = days * 86400 - timezone()
+    dict_set(out, `ok`, true)
+    dict_set(out, `epoch`, utc_sec * 1000)
+    return out
+}
+
+// 解析时间搜索条件。支持：
+//   time:YYYY-MM-DD / 时间:YYYY-MM-DD（某一天）
+//   time:YYYY-MM-DD..YYYY-MM-DD（闭区间）
+//   time:today / time:yesterday（今天/昨天）
+//   after:YYYY-MM-DD、before:YYYY-MM-DD（可作为 time: 的值）
+// 返回 {ok, from, to}，to 为开区间；无效条件 ok=false。
+function _time_bounds(spec) :
+{
+    var dict out = dict_new()
+    dict_set(out, `ok`, false)
+    dict_set(out, `from`, 0)
+    dict_set(out, `to`, 0)
+    dict_set(out, `has_from`, false)
+    dict_set(out, `has_to`, false)
+
+    var string low = str_lower(spec)
+    if (low == `today` || spec == `今天`) {
+        var int now = timestamp() + timezone()
+        var int start = now - (now % 86400)
+        dict_set(out, `from`, (start - timezone()) * 1000)
+        dict_set(out, `to`, (start + 86400 - timezone()) * 1000)
+        dict_set(out, `has_from`, true)
+        dict_set(out, `has_to`, true)
+        dict_set(out, `ok`, true)
+        return out
+    }
+    if (low == `yesterday` || spec == `昨天`) {
+        var int now2 = timestamp() + timezone()
+        var int start2 = now2 - (now2 % 86400) - 86400
+        dict_set(out, `from`, (start2 - timezone()) * 1000)
+        dict_set(out, `to`, (start2 + 86400 - timezone()) * 1000)
+        dict_set(out, `has_from`, true)
+        dict_set(out, `has_to`, true)
+        dict_set(out, `ok`, true)
+        return out
+    }
+
+    if (str_starts_with(low, `after:`) == 1) {
+        var dict a = _date_epoch(str_sub(spec, 6, str_len(spec) - 6))
+        if (dict_get(a, `ok`) == true) {
+            dict_set(out, `from`, dict_get(a, `epoch`))
+            dict_set(out, `to`, 0)
+            dict_set(out, `has_from`, true)
+            dict_set(out, `ok`, true)
+        }
+        return out
+    }
+    if (str_starts_with(low, `before:`) == 1) {
+        var dict b = _date_epoch(str_sub(spec, 7, str_len(spec) - 7))
+        if (dict_get(b, `ok`) == true) {
+            dict_set(out, `from`, 0)
+            dict_set(out, `to`, dict_get(b, `epoch`))
+            dict_set(out, `has_to`, true)
+            dict_set(out, `ok`, true)
+        }
+        return out
+    }
+
+    var int dots = str_find(spec, `..`)
+    if (dots >= 0) {
+        var dict left = _date_epoch(str_trim(str_sub(spec, 0, dots)))
+        var dict right = _date_epoch(str_trim(str_sub(spec, dots + 2, str_len(spec) - dots - 2)))
+        if (dict_get(left, `ok`) == true && dict_get(right, `ok`) == true) {
+            dict_set(out, `from`, dict_get(left, `epoch`))
+            dict_set(out, `to`, dict_get(right, `epoch`) + 86400000)
+            dict_set(out, `has_from`, true)
+            dict_set(out, `has_to`, true)
+            dict_set(out, `ok`, true)
+        }
+        return out
+    }
+
+    var dict one = _date_epoch(spec)
+    if (dict_get(one, `ok`) == true) {
+        var int e = dict_get(one, `epoch`)
+        dict_set(out, `from`, e)
+        dict_set(out, `to`, e + 86400000)
+        dict_set(out, `has_from`, true)
+        dict_set(out, `has_to`, true)
+        dict_set(out, `ok`, true)
+    }
+    return out
+}
+
 // 无查询时按时间倒序取最近 limit 条。返回 list-of-dict。
 function recent(limit) :
 {
@@ -402,6 +531,42 @@ function search(query, mode, limit) :
     if (str_len(query) == 0) {
         return recent(lim)
     }
+
+    // 时间搜索：time:YYYY-MM-DD、时间:YYYY-MM-DD、日期范围
+    // time:YYYY-MM-DD..YYYY-MM-DD、after:YYYY-MM-DD、before:YYYY-MM-DD，
+    // 以及 time:today / time:yesterday。时间条件独立于内容/窗口范围。
+    var string tspec = query
+    if (str_starts_with(query, `time:`) == 1) {
+        tspec = str_sub(query, 5, str_len(query) - 5)
+    } else if (str_starts_with(query, `时间:`) == 1) {
+        tspec = str_sub(query, 3, str_len(query) - 3)
+    }
+    var dict bounds = _time_bounds(tspec)
+    if (dict_get(bounds, `ok`) == true) {
+        var any fromv = dict_get(bounds, `from`)
+        var any tov = dict_get(bounds, `to`)
+        var bool has_from = dict_get(bounds, `has_from`)
+        var bool has_to = dict_get(bounds, `has_to`)
+        var string time_sql = `SELECT id, content, win_title, win_proc, created, kind, blob_path FROM clips WHERE `
+        var list tp = list_new()
+        if (has_from) {
+            time_sql = time_sql + `created >= ?`
+            list_push(tp, fromv)
+        }
+        if (has_to) {
+            if (has_from) { time_sql = time_sql + ` AND ` }
+            time_sql = time_sql + `created < ?`
+            list_push(tp, tov)
+        }
+        time_sql = time_sql + ` ORDER BY created DESC, id DESC LIMIT ?`
+        list_push(tp, lim)
+        var any tr = sqlite_query(_db, time_sql, tp)
+        if (type_of(tr) == `notfound`) {
+            return list_new()
+        }
+        return tr
+    }
+
     var string like = `%` + query + `%`
     var list p = list_new()
     var string sql = ``
